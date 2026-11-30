@@ -60,10 +60,10 @@ inline std::ptrdiff_t checked_recv_count(std::optional<int> count) noexcept {
     return static_cast<std::ptrdiff_t>(*count);
 }
 
-/// Sizes a deferred receive buffer from a probed message (`probe_result` or `status`).
-template <mpi::experimental::recv_buffer RBuf, typename Probe>
-void size_from_probe(RBuf& rbuf, Probe const& probe) {
-    rbuf.set_recv_count(checked_recv_count(probe.count(mpi::experimental::type(rbuf))));
+/// Sizes a deferred receive buffer from the status of a probed message (a `status` or a `probe_result`).
+template <mpi::experimental::recv_buffer RBuf>
+void size_from_probe(RBuf& rbuf, v2::const_status_view status) {
+    rbuf.set_recv_count(checked_recv_count(status.count(mpi::experimental::type(rbuf))));
 }
 
 /// Sizes a deferred receive buffer to `factor * count(sbuf)`, for operations whose receive count follows from the send

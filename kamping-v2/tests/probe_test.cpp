@@ -3,6 +3,7 @@
 
 #include <optional>
 #include <ranges>
+#include <type_traits>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -20,6 +21,12 @@
 #include "mpi/p2p/recv.hpp"
 #include "mpi/p2p/send.hpp"
 #include "mpi/status.hpp"
+
+// A probe_result converts to a status view like a status, but not as an rvalue, whose status would dangle.
+static_assert(std::is_convertible_v<kamping::v2::probe_result const&, kamping::v2::const_status_view>);
+static_assert(std::is_convertible_v<kamping::v2::probe_result&, kamping::v2::status_view>);
+static_assert(!std::is_convertible_v<kamping::v2::probe_result, kamping::v2::const_status_view>);
+static_assert(!std::is_convertible_v<kamping::v2::probe_result, kamping::v2::status_view>);
 
 TEST(ProbeTest, iprobe_no_message) {
     bool res = mpi::experimental::iprobe(MPI_ANY_SOURCE, 0, MPI_COMM_WORLD);
