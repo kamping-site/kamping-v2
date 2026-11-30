@@ -43,15 +43,17 @@ other ranks could not follow its choice, and `MPI_Gather` already moves exactly 
 
 ### One-sided count exchange
 
-```{doxygenclass} kamping::v2::count_exchange::rma
+```{doxygenclass} kamping::v2::count_exchange::one_sided
 :members:
 ```
 
-```{doxygenclass} kamping::v2::count_exchange::rma_cache
+```{doxygenclass} kamping::v2::count_exchange::one_sided_windows
 ```
 
-```{doxygenclass} kamping::v2::count_exchange::rma_window
-:members:
+```{doxygenstruct} kamping::v2::count_exchange::one_sided_sync::fence_t
+```
+
+```{doxygenstruct} kamping::v2::count_exchange::one_sided_sync::lock_all_t
 ```
 
 ### Writing a strategy

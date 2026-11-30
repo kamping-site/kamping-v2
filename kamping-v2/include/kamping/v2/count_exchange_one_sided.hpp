@@ -24,13 +24,13 @@
 
 /// @file
 /// One-sided count exchange for alltoallv: each rank writes its non-zero send counts directly into the receive counts
-/// of its destinations, so a rank sends one RMA message per non-zero count instead of taking part in an `MPI_Alltoall`
-/// of p counts. Use it with `views::with_count_exchange(count_exchange::rma(windows))`.
+/// of its destinations, so a rank sends one `MPI_Put` per non-zero count instead of taking part in an `MPI_Alltoall`
+/// of p counts. Use it with `views::with_count_exchange(count_exchange::one_sided(windows))`.
 
 namespace kamping::v2::count_exchange {
 
-/// Tags selecting the RMA synchronization of `count_exchange::rma`.
-namespace rma_sync {
+/// Tags selecting the synchronization of `count_exchange::one_sided`.
+namespace one_sided_sync {
 /// Active target: `MPI_Win_fence` before and after the puts.
 struct fence_t {};
 /// Passive target: the window stays in a `MPI_Win_lock_all` epoch; each exchange puts, flushes and ends with one
@@ -38,21 +38,23 @@ struct fence_t {};
 struct lock_all_t {};
 inline constexpr fence_t    fence{};    ///< See @ref fence_t.
 inline constexpr lock_all_t lock_all{}; ///< See @ref lock_all_t.
-} // namespace rma_sync
+} // namespace one_sided_sync
 
-/// One of the `rma_sync` tags.
+/// One of the `one_sided_sync` tags.
 template <typename T>
-concept rma_sync_tag = std::same_as<T, rma_sync::fence_t> || std::same_as<T, rma_sync::lock_all_t>;
+concept one_sided_sync_tag = std::same_as<T, one_sided_sync::fence_t> || std::same_as<T, one_sided_sync::lock_all_t>;
 
-/// @brief The window of `count_exchange::rma` on one communicator: one receive-count slot per sender (two with
-/// `rma_sync::lock_all`).
+namespace detail {
+
+/// The window of `count_exchange::one_sided` on one communicator: one receive-count slot per sender (two with
+/// `one_sided_sync::lock_all`).
 ///
-/// Allocating and freeing it is collective. Cache it across exchanges with @ref rma_cache.
-template <rma_sync_tag Sync = rma_sync::fence_t>
-class rma_window {
+/// Allocating and freeing it is collective. Kept per communicator by `one_sided_windows`.
+template <one_sided_sync_tag Sync = one_sided_sync::fence_t>
+class one_sided_window {
 public:
     /// Collective: allocates the window on `comm`.
-    explicit rma_window(MPI_Comm comm) {
+    explicit one_sided_window(MPI_Comm comm) {
         mpi::experimental::comm_view cv{comm};
         _rank = cv.rank();
         _size = static_cast<std::size_t>(cv.size());
@@ -61,7 +63,7 @@ public:
         kamping::v2::info info;
         info.set("same_size", true);
         info.set("same_disp_unit", true);
-        if constexpr (std::is_same_v<Sync, rma_sync::fence_t>) {
+        if constexpr (std::is_same_v<Sync, one_sided_sync::fence_t>) {
             info.set("no_locks", true);
         }
         auto [w, local] = kamping::v2::win_allocate<int>(num_buffers * _size, comm, info);
@@ -69,7 +71,7 @@ public:
         _slots          = local;
         std::ranges::fill(_slots, 0);
 
-        if constexpr (std::is_same_v<Sync, rma_sync::lock_all_t>) {
+        if constexpr (std::is_same_v<Sync, one_sided_sync::lock_all_t>) {
             int err = MPI_Win_lock_all(MPI_MODE_NOCHECK, kamping::v2::handle(_win));
             if (err != MPI_SUCCESS) {
                 throw kamping::v2::mpi_error(err);
@@ -83,14 +85,14 @@ public:
         }
     }
 
-    rma_window(rma_window const&)            = delete;
-    rma_window& operator=(rma_window const&) = delete;
-    rma_window(rma_window&&)                 = delete;
-    rma_window& operator=(rma_window&&)      = delete;
+    one_sided_window(one_sided_window const&)            = delete;
+    one_sided_window& operator=(one_sided_window const&) = delete;
+    one_sided_window(one_sided_window&&)                 = delete;
+    one_sided_window& operator=(one_sided_window&&)      = delete;
 
-    /// Collective: ends the passive-target epoch (`rma_sync::lock_all`) and frees the window.
-    ~rma_window() {
-        if constexpr (std::is_same_v<Sync, rma_sync::lock_all_t>) {
+    /// Collective: ends the passive-target epoch (`one_sided_sync::lock_all`) and frees the window.
+    ~one_sided_window() {
+        if constexpr (std::is_same_v<Sync, one_sided_sync::lock_all_t>) {
             // Errors cannot be reported from a destructor; the window is freed regardless.
             MPI_Win_unlock_all(kamping::v2::handle(_win));
         }
@@ -105,7 +107,7 @@ public:
         );
         // The puts read directly from send_counts: an origin buffer must stay unchanged until its put completes, which
         // happens at the closing fence or MPI_Win_flush_all, both inside this call.
-        if constexpr (std::is_same_v<Sync, rma_sync::fence_t>) {
+        if constexpr (std::is_same_v<Sync, one_sided_sync::fence_t>) {
             std::ranges::fill(_slots, 0);
             _win.fence(kamping::v2::win_assert::noprecede);
             put_nonzero(send_counts, 0);
@@ -137,7 +139,7 @@ public:
     }
 
 private:
-    static constexpr std::size_t num_buffers = std::is_same_v<Sync, rma_sync::lock_all_t> ? 2 : 1;
+    static constexpr std::size_t num_buffers = std::is_same_v<Sync, one_sided_sync::lock_all_t> ? 2 : 1;
 
     void put_nonzero(std::span<int const> send_counts, std::size_t offset) {
         for (std::size_t dest = 0; dest < _size; ++dest) {
@@ -167,60 +169,51 @@ private:
     std::size_t      _next = 0;
 };
 
-/// @brief Windows of `count_exchange::rma`, one per communicator, allocated on the first exchange on it.
+} // namespace detail
+
+/// @brief The windows of `count_exchange::one_sided`: one per communicator, allocated on the first exchange on it and
+/// reused by later exchanges on the same communicator.
 ///
-/// Destroying the cache frees the windows, which is collective (see `kamping::v2::cache`).
-template <rma_sync_tag Sync = rma_sync::fence_t>
-class rma_cache : public kamping::v2::cache<kamping::v2::attribute::comm, rma_window<Sync>> {};
+/// Freeing a communicator frees its window. Destroying the object frees the remaining ones; both are collective, and
+/// it must happen before MPI is finalized (see `kamping::v2::cache`).
+template <one_sided_sync_tag Sync = one_sided_sync::fence_t>
+class one_sided_windows : public kamping::v2::cache<kamping::v2::attribute::comm, detail::one_sided_window<Sync>> {};
 
 /// @brief One-sided count exchange for `alltoallv`: each rank puts its non-zero send counts into a window holding
 /// the receive counts of each destination.
 ///
 /// The exchange costs one `MPI_Put` per non-zero count plus the synchronization chosen by `Sync`, instead of an
-/// `MPI_Alltoall` of p counts per rank. With a @ref rma_cache, the window is allocated on the first exchange on a
-/// communicator and reused; without one, each exchange allocates and frees a window (both collective).
+/// `MPI_Alltoall` of p counts per rank. The windows come from a @ref one_sided_windows, which allocates the window of a
+/// communicator on the first exchange on it and reuses it afterwards. There is deliberately no form without it:
+/// allocating and freeing a window on every exchange (both collective) would cost more than the exchange saves.
 ///
 /// @code
-/// count_exchange::rma_cache windows;
-/// v2::alltoallv(send, recv | views::auto_counts | views::with_count_exchange(count_exchange::rma(windows))
+/// count_exchange::one_sided_windows windows;
+/// v2::alltoallv(send, recv | views::auto_counts | views::with_count_exchange(count_exchange::one_sided(windows))
 ///                     | views::auto_displs | views::resize_v, comm);
 /// @endcode
-template <rma_sync_tag Sync = rma_sync::fence_t>
-class rma {
+template <one_sided_sync_tag Sync = one_sided_sync::fence_t>
+class one_sided {
 public:
-    /// Allocates and frees a window on every exchange.
-    rma() = default;
-
-    /// Allocates and frees a window on every exchange, synchronized with `Sync`.
-    explicit rma(Sync) {}
-
-    /// Takes the window for each communicator from `windows`. `windows` must outlive the exchanges.
-    explicit rma(rma_cache<Sync>& windows) : _windows(&windows) {}
+    /// Takes the window for each communicator from `windows`, which must outlive the exchanges.
+    explicit one_sided(one_sided_windows<Sync>& windows) noexcept : _windows(&windows) {}
 
     /// Exchanges the send counts of `sbuf` into `recv_counts`.
     template <mpi::experimental::send_buffer_v SBuf>
     void operator()(comm_op::alltoallv, SBuf const& sbuf, std::span<int> recv_counts, MPI_Comm comm) const {
         auto const&          counts = mpi::experimental::counts(sbuf);
         std::span<int const> send_counts{std::ranges::data(counts), std::ranges::size(counts)};
-        if (_windows != nullptr) {
-            _windows->get_or_create(
-                        comm,
-                        [comm] { return rma_window<Sync>(comm); }
-            ).exchange(send_counts, recv_counts, comm);
-        } else {
-            rma_window<Sync> window(comm);
-            window.exchange(send_counts, recv_counts, comm);
-        }
+        _windows->get_or_create(
+                    comm,
+                    [comm] { return detail::one_sided_window<Sync>(comm); }
+        ).exchange(send_counts, recv_counts, comm);
     }
 
 private:
-    rma_cache<Sync>* _windows = nullptr;
+    one_sided_windows<Sync>* _windows;
 };
 
-template <rma_sync_tag Sync>
-rma(Sync) -> rma<Sync>;
-
-template <rma_sync_tag Sync>
-rma(rma_cache<Sync>&) -> rma<Sync>;
+template <one_sided_sync_tag Sync>
+one_sided(one_sided_windows<Sync>&) -> one_sided<Sync>;
 
 } // namespace kamping::v2::count_exchange

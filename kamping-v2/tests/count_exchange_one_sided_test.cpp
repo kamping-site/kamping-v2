@@ -12,7 +12,7 @@
 
 #include "kamping/v2/collectives/alltoallv.hpp"
 #include "kamping/v2/count_exchange.hpp"
-#include "kamping/v2/count_exchange_rma.hpp"
+#include "kamping/v2/count_exchange_one_sided.hpp"
 #include "kamping/v2/views.hpp"
 #include "kamping/v2/views/auto_recv_v.hpp"
 
@@ -21,13 +21,15 @@ namespace v2    = kamping::v2;
 namespace views = kamping::v2::views;
 namespace cx    = kamping::v2::count_exchange;
 
-static_assert(std::is_same_v<decltype(cx::rma()), cx::rma<cx::rma_sync::fence_t>>);
-static_assert(std::is_same_v<decltype(cx::rma(cx::rma_sync::lock_all)), cx::rma<cx::rma_sync::lock_all_t>>);
-static_assert(std::is_same_v<decltype(cx::rma(std::declval<cx::rma_cache<>&>())), cx::rma<cx::rma_sync::fence_t>>);
+static_assert(std::is_same_v<decltype(cx::one_sided_windows{}), cx::one_sided_windows<cx::one_sided_sync::fence_t>>);
 static_assert(std::is_same_v<
-              decltype(cx::rma(std::declval<cx::rma_cache<cx::rma_sync::lock_all_t>&>())),
-              cx::rma<cx::rma_sync::lock_all_t>>);
-static_assert(!v2::count_exchange_for<cx::rma<>, v2::comm_op::allgatherv, std::vector<int>>, "alltoallv only");
+              decltype(cx::one_sided(std::declval<cx::one_sided_windows<>&>())),
+              cx::one_sided<cx::one_sided_sync::fence_t>>);
+static_assert(std::is_same_v<
+              decltype(cx::one_sided(std::declval<cx::one_sided_windows<cx::one_sided_sync::lock_all_t>&>())),
+              cx::one_sided<cx::one_sided_sync::lock_all_t>>);
+static_assert(!std::is_default_constructible_v<cx::one_sided<>>, "no form that allocates a window per exchange");
+static_assert(!v2::count_exchange_for<cx::one_sided<>, v2::comm_op::allgatherv, std::vector<int>>, "alltoallv only");
 
 namespace {
 /// Rank r sends ((r + d + round) % 3) elements to rank d, so a third of the counts are zero and the pattern changes
@@ -50,7 +52,7 @@ std::vector<int> expected_recv_counts(int rank, int size, int round) {
 } // namespace
 
 template <typename Sync>
-class CountExchangeRmaTest : public ::testing::Test {
+class CountExchangeOneSidedTest : public ::testing::Test {
 protected:
     MPI_Comm comm = MPI_COMM_WORLD;
     int      rank = 0;
@@ -90,45 +92,39 @@ protected:
     }
 };
 
-using sync_types = Types<cx::rma_sync::fence_t, cx::rma_sync::lock_all_t>;
-TYPED_TEST_SUITE(CountExchangeRmaTest, sync_types);
+using sync_types = Types<cx::one_sided_sync::fence_t, cx::one_sided_sync::lock_all_t>;
+TYPED_TEST_SUITE(CountExchangeOneSidedTest, sync_types);
 
-TYPED_TEST(CountExchangeRmaTest, uncached_window) {
-    for (int round = 0; round < 3; ++round) {
-        this->run_alltoallv(cx::rma(TypeParam{}), round, this->comm);
-    }
-}
-
-TYPED_TEST(CountExchangeRmaTest, cached_window_reused_across_exchanges) {
-    cx::rma_cache<TypeParam> windows;
+TYPED_TEST(CountExchangeOneSidedTest, window_reused_across_exchanges) {
+    cx::one_sided_windows<TypeParam> windows;
     // Several rounds with changing counts: slots must be cleared (fence) or alternate correctly (lock_all).
     for (int round = 0; round < 5; ++round) {
-        this->run_alltoallv(cx::rma(windows), round, this->comm);
+        this->run_alltoallv(cx::one_sided(windows), round, this->comm);
     }
 }
 
-TYPED_TEST(CountExchangeRmaTest, one_window_per_communicator) {
-    cx::rma_cache<TypeParam> windows;
-    MPI_Comm                 halves = MPI_COMM_NULL;
+TYPED_TEST(CountExchangeOneSidedTest, one_window_per_communicator) {
+    cx::one_sided_windows<TypeParam> windows;
+    MPI_Comm                         halves = MPI_COMM_NULL;
     MPI_Comm_split(this->comm, this->rank % 2, this->rank, &halves);
     for (int round = 0; round < 3; ++round) {
-        this->run_alltoallv(cx::rma(windows), round, this->comm);
-        this->run_alltoallv(cx::rma(windows), round, halves);
+        this->run_alltoallv(cx::one_sided(windows), round, this->comm);
+        this->run_alltoallv(cx::one_sided(windows), round, halves);
     }
     // Windows on `halves` are freed with the communicator, collectively.
     MPI_Comm_free(&halves);
-    this->run_alltoallv(cx::rma(windows), 0, this->comm);
+    this->run_alltoallv(cx::one_sided(windows), 0, this->comm);
 }
 
-TYPED_TEST(CountExchangeRmaTest, strategy_alone_matches_collective) {
-    cx::rma_cache<TypeParam> windows;
-    auto                     counts = send_counts(this->rank, this->size, 1);
-    std::vector<int>         data(static_cast<std::size_t>(std::accumulate(counts.begin(), counts.end(), 0)));
-    auto                     sbuf = data | views::with_counts(counts) | views::auto_displs;
-    std::vector<int>         via_rma(static_cast<std::size_t>(this->size), -1);
-    std::vector<int>         via_collective(static_cast<std::size_t>(this->size), -1);
-    auto const               exchange = cx::rma(windows);
-    exchange(v2::comm_op::alltoallv{}, sbuf, via_rma, this->comm);
+TYPED_TEST(CountExchangeOneSidedTest, strategy_alone_matches_collective) {
+    cx::one_sided_windows<TypeParam> windows;
+    auto                             counts = send_counts(this->rank, this->size, 1);
+    std::vector<int>                 data(static_cast<std::size_t>(std::accumulate(counts.begin(), counts.end(), 0)));
+    auto                             sbuf = data | views::with_counts(counts) | views::auto_displs;
+    std::vector<int>                 via_one_sided(static_cast<std::size_t>(this->size), -1);
+    std::vector<int>                 via_collective(static_cast<std::size_t>(this->size), -1);
+    auto const                       exchange = cx::one_sided(windows);
+    exchange(v2::comm_op::alltoallv{}, sbuf, via_one_sided, this->comm);
     cx::collective{}(v2::comm_op::alltoallv{}, sbuf, via_collective, this->comm);
-    EXPECT_EQ(via_rma, via_collective);
+    EXPECT_EQ(via_one_sided, via_collective);
 }

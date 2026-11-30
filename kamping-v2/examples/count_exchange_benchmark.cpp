@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: BSL-1.0
 
 // Compares count exchange strategies for alltoallv with deferred receive counts: the default MPI_Alltoall of the
-// counts (count_exchange::collective) and the one-sided exchange (count_exchange::rma) with fence and lock_all
+// counts (count_exchange::collective) and the one-sided exchange (count_exchange::one_sided) with fence and lock_all
 // synchronization.
 //
 // Each rank sends one element to each of its `degree` successors (rank + 1, ..., rank + degree, modulo p), so all but
@@ -99,8 +99,8 @@ int main(int argc, char** argv) {
     std::vector<int> data(static_cast<std::size_t>(degree), rank);
 
     // Destroyed before env, which finalizes MPI: freeing the windows is collective.
-    cx::rma_cache<cx::rma_sync::fence_t>    fence_windows;
-    cx::rma_cache<cx::rma_sync::lock_all_t> lock_all_windows;
+    cx::one_sided_windows<cx::one_sided_sync::fence_t>    fence_windows;
+    cx::one_sided_windows<cx::one_sided_sync::lock_all_t> lock_all_windows;
 
     struct row {
         std::string_view name;
@@ -108,16 +108,16 @@ int main(int argc, char** argv) {
     };
     row const rows[] = {
         {"collective", measure(cx::collective{}, counts, data, iterations, world)},
-        {"rma (fence)", measure(cx::rma(fence_windows), counts, data, iterations, world)},
-        {"rma (lock_all)", measure(cx::rma(lock_all_windows), counts, data, iterations, world)},
+        {"one_sided (fence)", measure(cx::one_sided(fence_windows), counts, data, iterations, world)},
+        {"one_sided (lock_all)", measure(cx::one_sided(lock_all_windows), counts, data, iterations, world)},
     };
 
     if (rank == 0) {
         std::printf("p = %d, degree = %d, iterations = %d\n", size, degree, iterations);
-        std::printf("%-16s %20s %20s\n", "strategy", "count exchange [us]", "alltoallv [us]");
+        std::printf("%-22s %20s %20s\n", "strategy", "count exchange [us]", "alltoallv [us]");
         for (auto const& r: rows) {
             std::printf(
-                "%-16.*s %20.2f %20.2f\n",
+                "%-22.*s %20.2f %20.2f\n",
                 static_cast<int>(r.name.size()),
                 r.name.data(),
                 microseconds(r.t.count_exchange),
