@@ -12,6 +12,13 @@
 #include "kamping/v2/views/concepts.hpp"
 #include "kamping/v2/views/payload.hpp"
 
+// MSVC applies the empty base optimization to at most one empty base unless asked to.
+#if defined(_MSC_VER)
+    #define KAMPING_V2_EMPTY_BASES __declspec(empty_bases)
+#else
+    #define KAMPING_V2_EMPTY_BASES
+#endif
+
 namespace kamping::v2 {
 
 // ──────────────────────────────────────────────────────────────────────────────
@@ -97,14 +104,158 @@ template <typename D>
 concept has_const_base = requires(D const& d) { d.base(); };
 } // namespace detail
 
+/// Forwards the members of the buffer protocol (`mpi_type()`, `mpi_count()`, `mpi_ptr()`, `mpi_counts()`,
+/// `mpi_displs()`, ...) to `Derived::base()`. A forwarder only exists if the wrapped buffer provides the member.
+/// Part of @ref view_interface.
+template <typename Derived>
+struct buffer_protocol_forwarding {
+private:
+    constexpr Derived& derived_view() noexcept {
+        return static_cast<Derived&>(*this);
+    }
+
+    constexpr Derived const& derived_view() const noexcept {
+        return static_cast<Derived const&>(*this);
+    }
+
+public:
+    template <typename Self = Derived>
+    auto mpi_type() const
+        requires mpi::experimental::has_mpi_type<decltype(std::declval<Self const&>().base())>
+    {
+        return mpi::experimental::type(derived_view().base());
+    }
+
+    /// Forwards the value-type channel (kamping::v2::value_type(), not mpi::experimental::type())
+    /// from base(), so a with_value_type annotation survives further wrapping
+    /// (e.g. `... | with_value_type(dt) | resize`).
+    template <typename Self = Derived>
+    auto mpi_value_type() const
+        requires kamping::v2::has_mpi_value_type<decltype(std::declval<Self const&>().base())>
+    {
+        return kamping::v2::value_type(derived_view().base());
+    }
+
+    template <typename Self = Derived>
+    constexpr auto mpi_count() const
+        requires mpi::experimental::has_mpi_count<decltype(std::declval<Self const&>().base())>
+    {
+        return mpi::experimental::count(derived_view().base());
+    }
+
+    template <typename Self = Derived>
+    constexpr auto mpi_ptr()
+        requires mpi::experimental::has_mpi_ptr<decltype(std::declval<Self&>().base())>
+    {
+        return mpi::experimental::ptr(derived_view().base());
+    }
+
+    template <typename Self = Derived>
+    constexpr auto mpi_ptr() const
+        requires mpi::experimental::has_mpi_ptr<decltype(std::declval<Self const&>().base())>
+    {
+        return mpi::experimental::ptr(derived_view().base());
+    }
+
+    template <typename Self = Derived>
+    constexpr decltype(auto) mpi_counts()
+        requires mpi::experimental::has_mpi_counts_mutable<decltype(std::declval<Self&>().base())>
+    {
+        return mpi::experimental::counts(derived_view().base());
+    }
+
+    template <typename Self = Derived>
+    constexpr decltype(auto) mpi_counts() const
+        requires mpi::experimental::has_mpi_counts<decltype(std::declval<Self const&>().base())>
+    {
+        return mpi::experimental::counts(derived_view().base());
+    }
+
+    template <typename Self = Derived>
+    constexpr decltype(auto) mpi_displs() const
+        requires mpi::experimental::has_mpi_displs<decltype(std::declval<Self const&>().base())>
+    {
+        return mpi::experimental::displs(derived_view().base());
+    }
+
+    template <typename Self = Derived>
+    constexpr bool displs_monotonic() const
+        requires kamping::v2::has_monotonic_displs<decltype(std::declval<Self const&>().base())>
+    {
+        return derived_view().base().displs_monotonic();
+    }
+};
+
+/// Forwards the members of the deferred buffer protocols (`set_recv_count()`, `set_comm_size()`, `commit_counts()`,
+/// `mpi_resize_for_receive()`, `materialize()`) to `Derived::base()`, so a deferred buffer stays deferred when wrapped
+/// by further views. A forwarder only exists if the wrapped buffer provides the member. Part of @ref view_interface.
+template <typename Derived>
+struct deferred_protocol_forwarding {
+private:
+    constexpr Derived& derived_view() noexcept {
+        return static_cast<Derived&>(*this);
+    }
+
+    constexpr Derived const& derived_view() const noexcept {
+        return static_cast<Derived const&>(*this);
+    }
+
+public:
+    template <typename Self = Derived>
+    void mpi_resize_for_receive(std::ptrdiff_t n)
+        requires(
+            kamping::v2::has_mpi_resize_for_receive<decltype(std::declval<Self&>().base())>
+            || kamping::v2::has_resize<decltype(std::declval<Self&>().base())>
+        )
+    {
+        kamping::v2::resize_for_receive(derived_view().base(), n);
+    }
+
+    template <typename Self = Derived>
+    void commit_counts()
+        requires kamping::v2::has_commit_counts<decltype(std::declval<Self&>().base())>
+    {
+        derived_view().base().commit_counts();
+    }
+
+    /// Forwards eager realization to the wrapped base, so a deferred resizing view (resize_view /
+    /// resize_v_view) can still be materialized when nested inside other view layers. Use the
+    /// free function kamping::v2::materialize() rather than calling this directly.
+    template <typename Self = Derived>
+    void materialize()
+        requires kamping::v2::has_materialize<decltype(std::declval<Self&>().base())>
+    {
+        derived_view().base().materialize();
+    }
+
+    template <typename Self = Derived>
+    void set_comm_size(int n)
+        requires kamping::v2::has_set_comm_size<decltype(std::declval<Self&>().base())>
+    {
+        derived_view().base().set_comm_size(n);
+    }
+
+    /// Forwards the single-count deferred protocol (set_recv_count) so a resize_view
+    /// nested inside other view layers stays a deferred_recv_buf.
+    template <typename Self = Derived>
+    void set_recv_count(std::ptrdiff_t n)
+        requires kamping::v2::deferred_recv_buf<std::remove_cvref_t<decltype(std::declval<Self&>().base())>>
+    {
+        derived_view().base().set_recv_count(n);
+    }
+};
+
 /// CRTP base of all kamping views.
 ///
-/// `Derived` implements `base()`, returning the wrapped buffer. view_interface forwards the range interface and every
-/// member of the buffer protocol (`mpi_ptr()`, `mpi_count()`, `mpi_type()`, `mpi_counts()`, ...) and of the deferred
-/// buffer protocols (`set_recv_count()`, `set_comm_size()`, `commit_counts()`, `materialize()`) to it, so a view only
-/// implements the members it changes. A forwarder only exists if the wrapped buffer provides the member.
+/// `Derived` implements `base()`, returning the wrapped buffer. view_interface forwards the range interface, the buffer
+/// protocol (@ref buffer_protocol_forwarding) and the deferred buffer protocols (@ref deferred_protocol_forwarding) to
+/// it, so a view only implements the members it changes. A forwarder only exists if the wrapped buffer provides the
+/// member.
 template <typename Derived>
-struct view_interface : public view_interface_base, public std::ranges::view_interface<Derived> {
+struct KAMPING_V2_EMPTY_BASES view_interface : public view_interface_base,
+                                               public std::ranges::view_interface<Derived>,
+                                               public buffer_protocol_forwarding<Derived>,
+                                               public deferred_protocol_forwarding<Derived> {
     constexpr Derived& derived() noexcept {
         return static_cast<Derived&>(*this);
     }
@@ -139,115 +290,6 @@ struct view_interface : public view_interface_base, public std::ranges::view_int
         requires detail::has_const_base_range<Self>
     {
         return std::ranges::end(derived().base());
-    }
-
-    template <typename Self = Derived>
-    auto mpi_type() const
-        requires mpi::experimental::has_mpi_type<decltype(std::declval<Self const&>().base())>
-    {
-        return mpi::experimental::type(derived().base());
-    }
-
-    /// Forwards the value-type channel (kamping::v2::value_type(), not mpi::experimental::type())
-    /// from base(), so a with_value_type annotation survives further wrapping
-    /// (e.g. `... | with_value_type(dt) | resize`).
-    template <typename Self = Derived>
-    auto mpi_value_type() const
-        requires kamping::v2::has_mpi_value_type<decltype(std::declval<Self const&>().base())>
-    {
-        return kamping::v2::value_type(derived().base());
-    }
-
-    template <typename Self = Derived>
-    constexpr auto mpi_count() const
-        requires mpi::experimental::has_mpi_count<decltype(std::declval<Self const&>().base())>
-    {
-        return mpi::experimental::count(derived().base());
-    }
-
-    template <typename Self = Derived>
-    constexpr auto mpi_ptr()
-        requires mpi::experimental::has_mpi_ptr<decltype(std::declval<Self&>().base())>
-    {
-        return mpi::experimental::ptr(derived().base());
-    }
-
-    template <typename Self = Derived>
-    constexpr auto mpi_ptr() const
-        requires mpi::experimental::has_mpi_ptr<decltype(std::declval<Self const&>().base())>
-    {
-        return mpi::experimental::ptr(derived().base());
-    }
-
-    template <typename Self = Derived>
-    constexpr decltype(auto) mpi_counts()
-        requires mpi::experimental::has_mpi_counts_mutable<decltype(std::declval<Self&>().base())>
-    {
-        return mpi::experimental::counts(derived().base());
-    }
-
-    template <typename Self = Derived>
-    constexpr decltype(auto) mpi_counts() const
-        requires mpi::experimental::has_mpi_counts<decltype(std::declval<Self const&>().base())>
-    {
-        return mpi::experimental::counts(derived().base());
-    }
-
-    template <typename Self = Derived>
-    constexpr decltype(auto) mpi_displs() const
-        requires mpi::experimental::has_mpi_displs<decltype(std::declval<Self const&>().base())>
-    {
-        return mpi::experimental::displs(derived().base());
-    }
-
-    template <typename Self = Derived>
-    void mpi_resize_for_receive(std::ptrdiff_t n)
-        requires(
-            kamping::v2::has_mpi_resize_for_receive<decltype(std::declval<Self&>().base())>
-            || kamping::v2::has_resize<decltype(std::declval<Self&>().base())>
-        )
-    {
-        kamping::v2::resize_for_receive(derived().base(), n);
-    }
-
-    template <typename Self = Derived>
-    void commit_counts()
-        requires kamping::v2::has_commit_counts<decltype(std::declval<Self&>().base())>
-    {
-        derived().base().commit_counts();
-    }
-
-    /// Forwards eager realization to the wrapped base, so a deferred resizing view (resize_view /
-    /// resize_v_view) can still be materialized when nested inside other view layers. Use the
-    /// free function kamping::v2::materialize() rather than calling this directly.
-    template <typename Self = Derived>
-    void materialize()
-        requires kamping::v2::has_materialize<decltype(std::declval<Self&>().base())>
-    {
-        derived().base().materialize();
-    }
-
-    template <typename Self = Derived>
-    void set_comm_size(int n)
-        requires kamping::v2::has_set_comm_size<decltype(std::declval<Self&>().base())>
-    {
-        derived().base().set_comm_size(n);
-    }
-
-    /// Forwards the single-count deferred protocol (set_recv_count) so a resize_view
-    /// nested inside other view layers stays a deferred_recv_buf.
-    template <typename Self = Derived>
-    void set_recv_count(std::ptrdiff_t n)
-        requires kamping::v2::deferred_recv_buf<std::remove_cvref_t<decltype(std::declval<Self&>().base())>>
-    {
-        derived().base().set_recv_count(n);
-    }
-
-    template <typename Self = Derived>
-    constexpr bool displs_monotonic() const
-        requires kamping::v2::has_monotonic_displs<decltype(std::declval<Self const&>().base())>
-    {
-        return derived().base().displs_monotonic();
     }
 
     /// Returns the container (or other buffer) at the bottom of a chain of views, e.g. the `std::vector` in
