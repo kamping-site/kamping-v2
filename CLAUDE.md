@@ -207,7 +207,7 @@ Before issuing an MPI call, `kamping::v2::` wrappers call `infer(comm_op::XXX{},
 - For `deferred_recv_buf` targets: probe the network (`MPI_Mprobe`) and call `set_recv_count(n)` so the buffer resizes before the actual receive.
 - For variadic operations: call `set_comm_size` and let MPI write directly into the counts buffer.
 
-`infer()` is customized by specializing `kamping::v2::infer_traits<Op, Bufs...>` (keyed on the operation tag and the buffer types; constrained partial specializations for families of buffers), not by ADL overloads. The primary template calls `default_infer()` (the default overloads), which specializations can call to extend the default. Each `comm_op` tag declares its `buffer_count`. Buffers also take part through forwarded members: the deferred-buffer protocol, and `mpi_count_exchange()` to choose how variadic counts are exchanged (`kamping/v2/count_exchange.hpp`, attached with `views::with_count_exchange(strategy)`).
+`infer()` is customized by specializing `kamping::v2::infer_traits<Op, Bufs...>` (keyed on the operation tag and the buffer types; constrained partial specializations for families of buffers), not by ADL overloads. The primary template calls `default_infer()` (the default overloads), which specializations can call to extend the default. `infer()` has one dispatch overload per operation, whose signature names its buffers. Buffers also take part through forwarded members: the deferred-buffer protocol, and `mpi_count_exchange()` to choose how variadic counts are exchanged (`kamping/v2/count_exchange.hpp`, attached with `views::with_count_exchange(strategy)`).
 
 ### Non-Blocking Operations (`kamping-v2/include/kamping/v2/iresult.hpp`)
 

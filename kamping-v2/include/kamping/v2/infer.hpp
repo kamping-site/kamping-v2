@@ -8,7 +8,6 @@
 #include <exception>
 #include <optional>
 #include <span>
-#include <tuple>
 #include <type_traits>
 #include <utility>
 
@@ -34,7 +33,8 @@
 /// infer() transfers metadata from the sending to the receiving side before an MPI operation is issued. Every
 /// `kamping::v2` wrapper calls `kamping::v2::infer(comm_op::<operation>{}, buffers..., arguments...)` first.
 ///
-/// infer() selects `infer_traits<Op, Bufs...>` by the operation tag and the types of the operation's buffers. The
+/// infer() selects `infer_traits<Op, Bufs...>` by the operation tag and the types of the operation's buffers, with one
+/// overload per operation. The
 /// primary template calls default_infer(), whose overloads below size deferred receive buffers (see deferred_recv_buf /
 /// deferred_recv_buf_v) and are no-ops for all other buffers. Specialize `infer_traits` to transfer your own metadata
 /// for any buffer types, including types you do not own, combinations of send and receive buffers, or families of
@@ -334,7 +334,8 @@ void default_infer(comm_op::exscan, SBuf const& sbuf, RBuf& rbuf, MPI_Op, MPI_Co
 // ---- Customization ---------------------------------------------------------
 
 /// @brief How infer() transfers metadata for operation `Op` with buffers of types `Bufs...` (cv-ref removed, in the
-/// order of the operation's arguments: e.g. send and receive buffer, or the single buffer of recv and bcast).
+/// order of the operation's arguments: send and receive buffer, or the single buffer of recv, mrecv, bcast and
+/// sendrecv_replace).
 ///
 /// The primary template calls `default_infer(Op{}, args...)`. Specialize it, in `kamping::v2`, with a static member
 /// function `infer` taking the same arguments as the matching default_infer() overload without the tag, e.g.
@@ -360,23 +361,185 @@ struct infer_traits {
     }
 };
 
-namespace detail {
-template <typename Op, typename ArgsTuple, std::size_t... I>
-auto select_infer_traits(std::index_sequence<I...>)
-    -> infer_traits<Op, std::remove_cvref_t<std::tuple_element_t<I, ArgsTuple>>...>;
-} // namespace detail
+// Dispatch: one overload per operation. Its signature names the buffers; their types (cv-ref removed) select
+// infer_traits.
 
-/// @brief Transfers metadata before operation `Op`, by calling `infer_traits<Op, Bufs...>::infer(args...)`, where
-/// `Bufs...` are the types of the first `Op::buffer_count` arguments.
-///
-/// Called by every `kamping::v2` wrapper before its MPI call. Call it qualified when writing a wrapper of your own.
-template <typename Op, typename... Args>
-    requires(sizeof...(Args) >= Op::buffer_count)
-decltype(auto) infer(Op, Args&&... args) {
-    using traits = decltype(v2::detail::select_infer_traits<Op, std::tuple<Args...>>(
-        std::make_index_sequence<Op::buffer_count>{}
-    ));
-    return traits::infer(std::forward<Args>(args)...);
+/// @brief Transfers metadata before an operation, by calling `infer_traits<Op, Bufs...>::infer(args...)` with the
+/// operation's tag and buffer types. Called by every `kamping::v2` wrapper before its MPI call, one overload per
+/// operation; call it qualified when writing a wrapper of your own.
+template <typename RBuf>
+decltype(auto) infer(comm_op::recv, RBuf& rbuf, int source, int tag, MPI_Comm comm) {
+    return infer_traits<comm_op::recv, std::remove_cvref_t<RBuf>>::infer(rbuf, source, tag, comm);
+}
+
+/// @brief mrecv: see the overload for recv.
+template <typename RBuf>
+decltype(auto) infer(comm_op::mrecv, RBuf& rbuf, v2::probe_result const& probe) {
+    return infer_traits<comm_op::mrecv, std::remove_cvref_t<RBuf>>::infer(rbuf, probe);
+}
+
+/// @brief bcast: see the overload for recv.
+template <typename SRBuf>
+decltype(auto) infer(comm_op::bcast, SRBuf& srbuf, int root, MPI_Comm comm) {
+    return infer_traits<comm_op::bcast, std::remove_cvref_t<SRBuf>>::infer(srbuf, root, comm);
+}
+
+/// @brief allgather: see the overload for recv.
+template <typename SBuf, typename RBuf>
+decltype(auto) infer(comm_op::allgather, SBuf& sbuf, RBuf& rbuf, MPI_Comm comm) {
+    return infer_traits<comm_op::allgather, std::remove_cvref_t<SBuf>, std::remove_cvref_t<RBuf>>::infer(
+        sbuf,
+        rbuf,
+        comm
+    );
+}
+
+/// @brief allgatherv: see the overload for recv.
+template <typename SBuf, typename RBuf>
+decltype(auto) infer(comm_op::allgatherv, SBuf& sbuf, RBuf& rbuf, MPI_Comm comm) {
+    return infer_traits<comm_op::allgatherv, std::remove_cvref_t<SBuf>, std::remove_cvref_t<RBuf>>::infer(
+        sbuf,
+        rbuf,
+        comm
+    );
+}
+
+/// @brief alltoall: see the overload for recv.
+template <typename SBuf, typename RBuf>
+decltype(auto) infer(comm_op::alltoall, SBuf& sbuf, RBuf& rbuf, MPI_Comm comm) {
+    return infer_traits<comm_op::alltoall, std::remove_cvref_t<SBuf>, std::remove_cvref_t<RBuf>>::infer(
+        sbuf,
+        rbuf,
+        comm
+    );
+}
+
+/// @brief alltoallv: see the overload for recv.
+template <typename SBuf, typename RBuf>
+decltype(auto) infer(comm_op::alltoallv, SBuf& sbuf, RBuf& rbuf, MPI_Comm comm) {
+    return infer_traits<comm_op::alltoallv, std::remove_cvref_t<SBuf>, std::remove_cvref_t<RBuf>>::infer(
+        sbuf,
+        rbuf,
+        comm
+    );
+}
+
+/// @brief sendrecv: see the overload for recv.
+template <typename SBuf, typename RBuf>
+decltype(auto)
+infer(comm_op::sendrecv, SBuf& sbuf, RBuf& rbuf, int dest, int send_tag, int source, int recv_tag, MPI_Comm comm) {
+    return infer_traits<comm_op::sendrecv, std::remove_cvref_t<SBuf>, std::remove_cvref_t<RBuf>>::infer(
+        sbuf,
+        rbuf,
+        dest,
+        send_tag,
+        source,
+        recv_tag,
+        comm
+    );
+}
+
+/// @brief sendrecv_replace: see the overload for recv.
+template <typename SRBuf>
+decltype(auto)
+infer(comm_op::sendrecv_replace, SRBuf& srbuf, int dest, int send_tag, int source, int recv_tag, MPI_Comm comm) {
+    return infer_traits<comm_op::sendrecv_replace, std::remove_cvref_t<SRBuf>>::infer(
+        srbuf,
+        dest,
+        send_tag,
+        source,
+        recv_tag,
+        comm
+    );
+}
+
+/// @brief reduce: see the overload for recv.
+template <typename SBuf, typename RBuf>
+decltype(auto) infer(comm_op::reduce, SBuf& sbuf, RBuf& rbuf, MPI_Op op, int root, MPI_Comm comm) {
+    return infer_traits<comm_op::reduce, std::remove_cvref_t<SBuf>, std::remove_cvref_t<RBuf>>::infer(
+        sbuf,
+        rbuf,
+        op,
+        root,
+        comm
+    );
+}
+
+/// @brief allreduce: see the overload for recv.
+template <typename SBuf, typename RBuf>
+decltype(auto) infer(comm_op::allreduce, SBuf& sbuf, RBuf& rbuf, MPI_Op op, MPI_Comm comm) {
+    return infer_traits<comm_op::allreduce, std::remove_cvref_t<SBuf>, std::remove_cvref_t<RBuf>>::infer(
+        sbuf,
+        rbuf,
+        op,
+        comm
+    );
+}
+
+/// @brief gather: see the overload for recv.
+template <typename SBuf, typename RBuf>
+decltype(auto) infer(comm_op::gather, SBuf& sbuf, RBuf& rbuf, int root, MPI_Comm comm) {
+    return infer_traits<comm_op::gather, std::remove_cvref_t<SBuf>, std::remove_cvref_t<RBuf>>::infer(
+        sbuf,
+        rbuf,
+        root,
+        comm
+    );
+}
+
+/// @brief gatherv: see the overload for recv.
+template <typename SBuf, typename RBuf>
+decltype(auto) infer(comm_op::gatherv, SBuf& sbuf, RBuf& rbuf, int root, MPI_Comm comm) {
+    return infer_traits<comm_op::gatherv, std::remove_cvref_t<SBuf>, std::remove_cvref_t<RBuf>>::infer(
+        sbuf,
+        rbuf,
+        root,
+        comm
+    );
+}
+
+/// @brief scatter: see the overload for recv.
+template <typename SBuf, typename RBuf>
+decltype(auto) infer(comm_op::scatter, SBuf& sbuf, RBuf& rbuf, int root, MPI_Comm comm) {
+    return infer_traits<comm_op::scatter, std::remove_cvref_t<SBuf>, std::remove_cvref_t<RBuf>>::infer(
+        sbuf,
+        rbuf,
+        root,
+        comm
+    );
+}
+
+/// @brief scatterv: see the overload for recv.
+template <typename SBuf, typename RBuf>
+decltype(auto) infer(comm_op::scatterv, SBuf& sbuf, RBuf& rbuf, int root, MPI_Comm comm) {
+    return infer_traits<comm_op::scatterv, std::remove_cvref_t<SBuf>, std::remove_cvref_t<RBuf>>::infer(
+        sbuf,
+        rbuf,
+        root,
+        comm
+    );
+}
+
+/// @brief scan: see the overload for recv.
+template <typename SBuf, typename RBuf>
+decltype(auto) infer(comm_op::scan, SBuf& sbuf, RBuf& rbuf, MPI_Op op, MPI_Comm comm) {
+    return infer_traits<comm_op::scan, std::remove_cvref_t<SBuf>, std::remove_cvref_t<RBuf>>::infer(
+        sbuf,
+        rbuf,
+        op,
+        comm
+    );
+}
+
+/// @brief exscan: see the overload for recv.
+template <typename SBuf, typename RBuf>
+decltype(auto) infer(comm_op::exscan, SBuf& sbuf, RBuf& rbuf, MPI_Op op, MPI_Comm comm) {
+    return infer_traits<comm_op::exscan, std::remove_cvref_t<SBuf>, std::remove_cvref_t<RBuf>>::infer(
+        sbuf,
+        rbuf,
+        op,
+        comm
+    );
 }
 
 } // namespace kamping::v2

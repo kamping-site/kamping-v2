@@ -44,14 +44,6 @@ struct kamping::v2::infer_traits<kamping::v2::comm_op::allgatherv, SBuf, RBuf> {
 using tracked_stack_t =
     decltype(std::declval<custom::tracked_vector&>() | views::auto_counts | views::auto_displs | views::resize_v);
 static_assert(custom::wraps_tracked_vector<tracked_stack_t>);
-static_assert(
-    std::is_same_v<
-        decltype(v2::detail::select_infer_traits<
-                 v2::comm_op::allgatherv,
-                 std::tuple<std::vector<int>&, tracked_stack_t&, MPI_Comm>>(std::make_index_sequence<2>{})),
-        v2::infer_traits<v2::comm_op::allgatherv, std::vector<int>, tracked_stack_t>>,
-    "infer() selects infer_traits by the operation and its buffer types"
-);
 
 class InferTraitsTest : public ::testing::Test {
 protected:

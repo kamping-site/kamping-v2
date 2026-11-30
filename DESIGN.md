@@ -231,8 +231,9 @@ void allgather(SBuf&& sbuf, RBuf&& rbuf, Comm const& comm) {
 
 **File:** `kamping-v2/include/kamping/v2/infer.hpp`
 
-Add an operation tag with its `buffer_count` to `kamping::v2::comm_op` (`kamping-v2/include/kamping/v2/comm_op.hpp`)
-and a `default_infer()` overload for it:
+Add an operation tag to `kamping::v2::comm_op` (`kamping-v2/include/kamping/v2/comm_op.hpp`), a `default_infer()`
+overload for it, and an `infer()` overload that names the operation's buffers and calls `infer_traits` (see
+"Customizing infer()" below):
 
 ```cpp
 namespace kamping::v2 {
@@ -241,7 +242,7 @@ namespace comm_op {
 struct allgather {};
 } // namespace comm_op
 
-// infer overload for allgather
+// Default inference for allgather
 template <mpi::experimental::send_buffer SBuf, mpi::experimental::recv_buffer RBuf>
 void default_infer(comm_op::allgather, SBuf const& sbuf, RBuf& rbuf, MPI_Comm comm) {
     // If recv is a deferred buffer (has set_recv_count), resize it
@@ -249,6 +250,12 @@ void default_infer(comm_op::allgather, SBuf const& sbuf, RBuf& rbuf, MPI_Comm co
         int comm_size = mpi::experimental::comm_view{comm}.size();
         rbuf.set_recv_count(comm_size * static_cast<std::ptrdiff_t>(mpi::experimental::count(sbuf)));
     }
+}
+
+// Dispatch: names the buffers, whose types select infer_traits (the primary template calls default_infer)
+template <typename SBuf, typename RBuf>
+decltype(auto) infer(comm_op::allgather, SBuf& sbuf, RBuf& rbuf, MPI_Comm comm) {
+    return infer_traits<comm_op::allgather, std::remove_cvref_t<SBuf>, std::remove_cvref_t<RBuf>>::infer(sbuf, rbuf, comm);
 }
 
 } // namespace kamping::v2
@@ -594,8 +601,8 @@ support an operation is rejected at compile time (`count_exchange_for<S, Op, SBu
 
 ### Customizing infer(): `infer_traits`
 
-`kamping::v2::infer(op, args...)` calls `infer_traits<Op, Bufs...>::infer(args...)`, where `Bufs...` are the
-cv-ref-removed types of the operation's first `Op::buffer_count` arguments. The primary template calls
+`kamping::v2::infer()` has one overload per operation, whose signature names the operation's buffers; it calls
+`infer_traits<Op, Bufs...>::infer(args...)` with their cv-ref-removed types as `Bufs...`. The primary template calls
 `default_infer(Op{}, args...)`, the default overloads in `infer.hpp`. Users specialize `infer_traits` in `kamping::v2`:
 
 - for any buffer types, including types they do not own, and for combinations of send and receive buffer;
