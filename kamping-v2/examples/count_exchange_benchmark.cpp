@@ -12,59 +12,56 @@
 // Usage: mpirun -n <p> benchmark_v2_count_exchange [degree = 8] [iterations = 100]
 
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <span>
 #include <string_view>
 #include <vector>
 
-#include <mpi.h>
-
-#include "kamping/v2/collectives/alltoallv.hpp"
-#include "kamping/v2/count_exchange.hpp"
-#include "kamping/v2/count_exchange_rma.hpp"
-#include "kamping/v2/views.hpp"
+#include <kamping/v2.hpp>
 
 namespace v2    = kamping::v2;
 namespace views = kamping::v2::views;
 namespace cx    = kamping::v2::count_exchange;
 
 namespace {
+using duration = v2::clock::duration;
+
 struct timings {
-    double count_exchange = 0;
-    double alltoallv      = 0;
+    duration count_exchange{};
+    duration alltoallv{};
 };
 
-/// Mean time per call of `f` over `iterations` calls, maximized over ranks.
+/// Mean time per call of `f` over `iterations` calls, maximized over ranks (valid on rank 0).
 template <typename F>
-double time_max(F&& f, int iterations, MPI_Comm comm) {
+duration time_max(F&& f, int iterations, v2::comm_view comm) {
     // Warm-up: allocates a cached window and lets MPI set up its collectives.
     for (int i = 0; i < 10; ++i) {
         f();
     }
-    MPI_Barrier(comm);
-    double const start = MPI_Wtime();
+    v2::barrier(comm);
+    auto const start = v2::clock::now();
     for (int i = 0; i < iterations; ++i) {
         f();
     }
-    double local = (MPI_Wtime() - start) / iterations;
-    double max   = 0;
-    MPI_Reduce(&local, &max, 1, MPI_DOUBLE, MPI_MAX, 0, comm);
+    duration local = (v2::clock::now() - start) / iterations;
+    duration max{};
+    v2::reduce(views::ref_single(local), views::ref_single(max), v2::ops::max<>{}, comm);
     return max;
 }
 
 template <typename Strategy>
-timings
-measure(Strategy const& strategy, std::vector<int>& counts, std::vector<int>& data, int iterations, MPI_Comm comm) {
-    int size = 0;
-    MPI_Comm_size(comm, &size);
+timings measure(
+    Strategy const& strategy, std::vector<int>& counts, std::vector<int>& data, int iterations, v2::comm_view comm
+) {
     auto             sbuf = data | views::with_counts(counts) | views::auto_displs;
-    std::vector<int> recv_counts(static_cast<std::size_t>(size));
+    std::vector<int> recv_counts(static_cast<std::size_t>(comm.size()));
     std::vector<int> recv;
 
     timings t;
     t.count_exchange = time_max(
-        [&] { strategy(v2::comm_op::alltoallv{}, sbuf, std::span<int>(recv_counts), comm); },
+        [&] { strategy(v2::comm_op::alltoallv{}, sbuf, std::span<int>(recv_counts), v2::handle(comm)); },
         iterations,
         comm
     );
@@ -81,52 +78,52 @@ measure(Strategy const& strategy, std::vector<int>& counts, std::vector<int>& da
     );
     return t;
 }
+
+double microseconds(duration d) {
+    return std::chrono::duration<double, std::micro>(d).count();
+}
 } // namespace
 
 int main(int argc, char** argv) {
-    MPI_Init(&argc, &argv);
-    {
-        MPI_Comm comm = MPI_COMM_WORLD;
-        int      rank = 0;
-        int      size = 0;
-        MPI_Comm_rank(comm, &rank);
-        MPI_Comm_size(comm, &size);
-        int const degree     = std::min(argc > 1 ? std::atoi(argv[1]) : 8, size);
-        int const iterations = argc > 2 ? std::atoi(argv[2]) : 100;
+    v2::environment     env(argc, argv);
+    v2::comm_view const world      = v2::comm_world();
+    int const           rank       = world.rank();
+    int const           size       = world.size();
+    int const           degree     = std::min(argc > 1 ? std::atoi(argv[1]) : 8, size);
+    int const           iterations = argc > 2 ? std::atoi(argv[2]) : 100;
 
-        std::vector<int> counts(static_cast<std::size_t>(size), 0);
-        for (int k = 1; k <= degree; ++k) {
-            counts[static_cast<std::size_t>((rank + k) % size)] = 1;
-        }
-        std::vector<int> data(static_cast<std::size_t>(degree), rank);
+    std::vector<int> counts(static_cast<std::size_t>(size), 0);
+    for (int k = 1; k <= degree; ++k) {
+        counts[static_cast<std::size_t>((rank + k) % size)] = 1;
+    }
+    std::vector<int> data(static_cast<std::size_t>(degree), rank);
 
-        cx::rma_cache<cx::rma_sync::fence_t>    fence_windows;
-        cx::rma_cache<cx::rma_sync::lock_all_t> lock_all_windows;
+    // Destroyed before env, which finalizes MPI: freeing the windows is collective.
+    cx::rma_cache<cx::rma_sync::fence_t>    fence_windows;
+    cx::rma_cache<cx::rma_sync::lock_all_t> lock_all_windows;
 
-        struct row {
-            std::string_view name;
-            timings          t;
-        };
-        row const rows[] = {
-            {"collective", measure(cx::collective{}, counts, data, iterations, comm)},
-            {"rma (fence)", measure(cx::rma(fence_windows), counts, data, iterations, comm)},
-            {"rma (lock_all)", measure(cx::rma(lock_all_windows), counts, data, iterations, comm)},
-        };
+    struct row {
+        std::string_view name;
+        timings          t;
+    };
+    row const rows[] = {
+        {"collective", measure(cx::collective{}, counts, data, iterations, world)},
+        {"rma (fence)", measure(cx::rma(fence_windows), counts, data, iterations, world)},
+        {"rma (lock_all)", measure(cx::rma(lock_all_windows), counts, data, iterations, world)},
+    };
 
-        if (rank == 0) {
-            std::printf("p = %d, degree = %d, iterations = %d\n", size, degree, iterations);
-            std::printf("%-16s %20s %20s\n", "strategy", "count exchange [us]", "alltoallv [us]");
-            for (auto const& r: rows) {
-                std::printf(
-                    "%-16.*s %20.2f %20.2f\n",
-                    static_cast<int>(r.name.size()),
-                    r.name.data(),
-                    r.t.count_exchange * 1e6,
-                    r.t.alltoallv * 1e6
-                );
-            }
+    if (rank == 0) {
+        std::printf("p = %d, degree = %d, iterations = %d\n", size, degree, iterations);
+        std::printf("%-16s %20s %20s\n", "strategy", "count exchange [us]", "alltoallv [us]");
+        for (auto const& r: rows) {
+            std::printf(
+                "%-16.*s %20.2f %20.2f\n",
+                static_cast<int>(r.name.size()),
+                r.name.data(),
+                microseconds(r.t.count_exchange),
+                microseconds(r.t.alltoallv)
+            );
         }
     }
-    MPI_Finalize();
     return 0;
 }
