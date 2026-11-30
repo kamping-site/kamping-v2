@@ -14,6 +14,7 @@
 #include <mpi.h>
 
 #include "kamping/v2/comm_op.hpp"
+#include "kamping/v2/count_exchange.hpp"
 #include "kamping/v2/p2p/probe.hpp"
 #include "kamping/v2/status.hpp"
 #include "kamping/v2/views/concepts.hpp"
@@ -91,6 +92,17 @@ void receive_counts(RBuf& rbuf, int comm_size, Fill&& fill) {
     std::forward<Fill>(fill)(mpi::experimental::counts(rbuf));
     rbuf.commit_counts();
 }
+
+/// Fills the deferred counts of `rbuf` with the count exchange it chooses (see count_exchange_of()).
+template <typename Op, typename SBuf, typename RBuf>
+void exchange_counts(Op op, SBuf const& sbuf, RBuf& rbuf, int comm_size, MPI_Comm comm) {
+    auto&& exchange = kamping::v2::count_exchange_of(rbuf);
+    static_assert(
+        kamping::v2::count_exchange_for<std::remove_reference_t<decltype(exchange)>, Op, SBuf>,
+        "the count exchange chosen by the receive buffer (views::with_count_exchange) does not support this operation"
+    );
+    receive_counts(rbuf, comm_size, [&](std::span<int> recv_counts) { exchange(op, sbuf, recv_counts, comm); });
+}
 } // namespace detail
 
 // ---- Default infer() overloads ----------------------------------------------
@@ -147,14 +159,12 @@ void infer(comm_op::allgather, SBuf const& sbuf, RBuf& rbuf, MPI_Comm comm) {
     }
 }
 
-/// allgatherv: allgathers the send counts into the deferred counts of the receive buffer.
+/// allgatherv: fills the deferred counts of the receive buffer with the send counts, by default with an allgather
+/// (see count_exchange.hpp).
 template <mpi::experimental::send_buffer SBuf, mpi::experimental::recv_buffer_v RBuf>
 void infer(comm_op::allgatherv, SBuf const& sbuf, RBuf& rbuf, MPI_Comm comm) {
     if constexpr (kamping::v2::deferred_recv_buf_v<RBuf>) {
-        int send_count = static_cast<int>(mpi::experimental::count(sbuf));
-        v2::detail::receive_counts(rbuf, mpi::experimental::comm_view{comm}.size(), [&](std::span<int> recv_counts) {
-            mpi::experimental::allgather(v2::views::ref_single(send_count), recv_counts, comm);
-        });
+        v2::detail::exchange_counts(comm_op::allgatherv{}, sbuf, rbuf, mpi::experimental::comm_view{comm}.size(), comm);
     }
 }
 
@@ -165,7 +175,8 @@ void infer(comm_op::alltoall, SBuf const& sbuf, RBuf& rbuf, MPI_Comm /* comm */)
 }
 
 /// alltoallv: tells a deferred send buffer (e.g. flatten_v_view) the communicator size so it can lay out its counts,
-/// then alltoalls the send counts into the deferred counts of the receive buffer. `sbuf` is non-const for the former.
+/// then fills the deferred counts of the receive buffer with the send counts, by default with an alltoall (see
+/// count_exchange.hpp). `sbuf` is non-const for the former.
 template <mpi::experimental::send_buffer_v SBuf, mpi::experimental::recv_buffer_v RBuf>
 void infer(comm_op::alltoallv, SBuf& sbuf, RBuf& rbuf, MPI_Comm comm) {
     if constexpr (kamping::v2::deferred_send_buf_v<SBuf> || kamping::v2::deferred_recv_buf_v<RBuf>) {
@@ -174,9 +185,7 @@ void infer(comm_op::alltoallv, SBuf& sbuf, RBuf& rbuf, MPI_Comm comm) {
             sbuf.set_comm_size(comm_size);
         }
         if constexpr (kamping::v2::deferred_recv_buf_v<RBuf>) {
-            v2::detail::receive_counts(rbuf, comm_size, [&](std::span<int> recv_counts) {
-                mpi::experimental::alltoall(mpi::experimental::counts(sbuf), recv_counts, comm);
-            });
+            v2::detail::exchange_counts(comm_op::alltoallv{}, std::as_const(sbuf), rbuf, comm_size, comm);
         }
     }
 }

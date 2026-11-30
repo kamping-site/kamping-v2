@@ -46,6 +46,11 @@ template <typename T>
 concept deferred_recv_buf_v =
     mpi::experimental::has_mpi_counts_mutable<T> && has_commit_counts<T> && has_set_comm_size<T>;
 
+/// A buffer that chooses how the counts of a variadic operation are exchanged (see `count_exchange_of()` and
+/// `views::with_count_exchange`).
+template <typename T>
+concept has_mpi_count_exchange = requires(T& t) { t.mpi_count_exchange(); };
+
 /// A buffer that can be eagerly realized via a `materialize()` member. The
 /// deferred receive views (`resize_view`, `resize_v_view`) implement this to
 /// perform up front the resize / displacement computation that they otherwise

@@ -25,6 +25,29 @@ See {doc}`../guide/receive-buffers`.
 ```{doxygenvariable} kamping::v2::supports_matched_probe
 ```
 
+## Count exchange
+
+A variadic receive buffer with deferred counts (`views::auto_counts`, `auto_recv_v<T>()`) gets its counts from the
+send counts of all ranks. By default, `infer()` exchanges them with the collective that mirrors the operation
+(`MPI_Alltoall` for `alltoallv`, `MPI_Allgather` for `allgatherv`). The receive buffer can choose another strategy with
+`views::with_count_exchange`; all ranks must choose the same one.
+
+```{doxygenview} kamping::v2::views::with_count_exchange
+```
+
+```{doxygenstruct} kamping::v2::count_exchange::collective
+:members:
+```
+
+```{doxygenconcept} kamping::v2::count_exchange_for
+```
+
+```{doxygenoverloads} kamping::v2::count_exchange_of
+```
+
+```{doxygenstruct} kamping::v2::count_exchange_traits
+```
+
 ## The `infer()` customization point
 
 Add an overload of `infer()` for your own buffer types in their namespace; it is found by argument-dependent

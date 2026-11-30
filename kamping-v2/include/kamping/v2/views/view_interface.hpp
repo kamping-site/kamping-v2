@@ -187,8 +187,9 @@ public:
 };
 
 /// Forwards the members of the deferred buffer protocols (`set_recv_count()`, `set_comm_size()`, `commit_counts()`,
-/// `mpi_resize_for_receive()`, `materialize()`) to `Derived::base()`, so a deferred buffer stays deferred when wrapped
-/// by further views. A forwarder only exists if the wrapped buffer provides the member. Part of @ref view_interface.
+/// `mpi_resize_for_receive()`, `materialize()`) and the chosen count exchange (`mpi_count_exchange()`) to
+/// `Derived::base()`, so a deferred buffer stays deferred when wrapped by further views. A forwarder only exists if the
+/// wrapped buffer provides the member. Part of @ref view_interface.
 template <typename Derived>
 struct deferred_protocol_forwarding {
 private:
@@ -226,6 +227,14 @@ public:
         requires kamping::v2::has_materialize<decltype(std::declval<Self&>().base())>
     {
         derived_view().base().materialize();
+    }
+
+    /// Forwards the count exchange chosen by a view further down (see `views::with_count_exchange`).
+    template <typename Self = Derived>
+    decltype(auto) mpi_count_exchange()
+        requires kamping::v2::has_mpi_count_exchange<decltype(std::declval<Self&>().base())>
+    {
+        return derived_view().base().mpi_count_exchange();
     }
 
     template <typename Self = Derived>

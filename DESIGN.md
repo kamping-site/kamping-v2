@@ -583,6 +583,15 @@ struct mpi::experimental::handle_traits<CommWrapper> {
 };
 ```
 
+### Count Exchange Strategies
+
+For variadic operations, `infer()` fills the deferred counts of the receive buffer with a *count exchange strategy*
+(`kamping/v2/count_exchange.hpp`), a function object called as `strategy(comm_op::alltoallv{}, sbuf, recv_counts, comm)`.
+The receive buffer chooses it: `count_exchange_traits<T>` → `t.mpi_count_exchange()` (forwarded through views by
+`view_interface`) → `count_exchange::collective` (the default, mirroring the operation with a collective). Users attach
+a strategy with `views::with_count_exchange(s)`; the view only names it, `infer()` calls it. A strategy that does not
+support an operation is rejected at compile time (`count_exchange_for<S, Op, SBuf>`).
+
 ### Custom Infer Overloads
 
 Add ADL-discovered `infer()` overloads for custom types or operations:
