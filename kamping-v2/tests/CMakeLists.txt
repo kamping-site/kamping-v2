@@ -178,6 +178,14 @@ add_executable(test_v2_alltoallv alltoallv_test.cpp)
 target_link_libraries(test_v2_alltoallv PRIVATE kamping::v2 kamping_v2_warnings KaTestrophe::main)
 katestrophe_add_mpi_test(test_v2_alltoallv CORES 1 2 4)
 
+add_executable(test_v2_count_exchange count_exchange_test.cpp)
+target_link_libraries(test_v2_count_exchange PRIVATE kamping::v2 kamping_v2_warnings KaTestrophe::main)
+katestrophe_add_mpi_test(test_v2_count_exchange CORES 1 2 4)
+
+add_executable(test_v2_infer_traits infer_traits_test.cpp)
+target_link_libraries(test_v2_infer_traits PRIVATE kamping::v2 kamping_v2_warnings KaTestrophe::main)
+katestrophe_add_mpi_test(test_v2_infer_traits CORES 1 2 4)
+
 add_executable(test_v2_exscan exscan_test.cpp)
 target_link_libraries(test_v2_exscan PRIVATE kamping::v2 kamping_v2_warnings KaTestrophe::main)
 katestrophe_add_mpi_test(test_v2_exscan CORES 1 2 4)

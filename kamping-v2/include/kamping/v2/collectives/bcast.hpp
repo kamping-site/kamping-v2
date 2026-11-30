@@ -23,7 +23,12 @@ template <
     mpi::experimental::rank                                Root,
     mpi::experimental::convertible_to_mpi_handle<MPI_Comm> Comm>
 auto bcast(SRBuf&& send_recv_buf, Root root, Comm const& comm) -> SRBuf {
-    infer(comm_op::bcast{}, send_recv_buf, mpi::experimental::to_rank(root), mpi::experimental::handle(comm));
+    kamping::v2::infer(
+        comm_op::bcast{},
+        send_recv_buf,
+        mpi::experimental::to_rank(root),
+        mpi::experimental::handle(comm)
+    );
     mpi::experimental::bcast(send_recv_buf, std::move(root), comm);
     return std::forward<SRBuf>(send_recv_buf);
 }

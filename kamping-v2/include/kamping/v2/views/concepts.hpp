@@ -46,6 +46,40 @@ template <typename T>
 concept deferred_recv_buf_v =
     mpi::experimental::has_mpi_counts_mutable<T> && has_commit_counts<T> && has_set_comm_size<T>;
 
+/// A buffer that chooses how the counts of a variadic operation are exchanged through a `mpi_count_exchange()` member
+/// (see `count_exchange_of()` and `views::with_count_exchange`).
+template <typename T>
+concept has_mpi_count_exchange = requires(T& t) { t.mpi_count_exchange(); };
+
+/// @brief Customization point to choose the count exchange of a buffer type you do not own.
+///
+/// Specialize it with a static member `count_exchange(T&)` returning the strategy. Takes precedence over a
+/// `mpi_count_exchange()` member, and is kept when the buffer is wrapped by views.
+template <typename T>
+struct count_exchange_traits {};
+
+/// A buffer type with a `count_exchange_traits` specialization.
+template <typename T>
+concept has_count_exchange_traits =
+    requires(T& t) { count_exchange_traits<std::remove_cvref_t<T>>::count_exchange(t); };
+
+/// @brief `T` chooses a count exchange: through a `count_exchange_traits<T>` specialization or a `mpi_count_exchange()`
+/// member. Views forward both (see `view_interface`).
+template <typename T>
+concept chooses_count_exchange = has_count_exchange_traits<T> || has_mpi_count_exchange<T>;
+
+namespace detail {
+/// The count exchange chosen by `buf`: its `count_exchange_traits`, else its `mpi_count_exchange()` member.
+template <chooses_count_exchange Buf>
+decltype(auto) chosen_count_exchange(Buf& buf) {
+    if constexpr (has_count_exchange_traits<Buf>) {
+        return count_exchange_traits<std::remove_cvref_t<Buf>>::count_exchange(buf);
+    } else {
+        return buf.mpi_count_exchange();
+    }
+}
+} // namespace detail
+
 /// A buffer that can be eagerly realized via a `materialize()` member. The
 /// deferred receive views (`resize_view`, `resize_v_view`) implement this to
 /// perform up front the resize / displacement computation that they otherwise

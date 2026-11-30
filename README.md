@@ -148,12 +148,12 @@ kamping::v2::send(points | views::with_auto_pool(pool), dest, comm);
 
 ## Receive buffers that size themselves
 
-Before each operation, KaMPIng-v2 calls the `infer()` customization point, which exchanges metadata between the
+Before each operation, KaMPIng-v2 calls `infer()`, which exchanges metadata between the
 send and receive sides where you asked for it. `views::resize` defers a single receive count: point-to-point
 receives probe the message, and collectives derive the count locally where it is already known (e.g.
 `allreduce`). `views::auto_counts` defers the per-rank counts of a collective, which are then obtained with one
 count exchange. For plain buffers `infer()` does nothing, and composing views allocates nothing; work happens on
-first access. You can overload `infer()` for your own buffer types.
+first access. `views::with_count_exchange` chooses how the counts are exchanged.
 
 ## Non-blocking operations
 

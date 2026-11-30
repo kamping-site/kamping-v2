@@ -40,6 +40,7 @@ target_sources(
               include/kamping/v2/comm_op.hpp
               include/kamping/v2/comm_view_with_pool.hpp
               include/kamping/v2/completion.hpp
+              include/kamping/v2/count_exchange.hpp
               include/kamping/v2/datatype.hpp
               include/kamping/v2/environment.hpp
               include/kamping/v2/error.hpp
@@ -92,6 +93,7 @@ target_sources(
               include/kamping/v2/views/resize_v_view.hpp
               include/kamping/v2/views/resize_view.hpp
               include/kamping/v2/views/view_interface.hpp
+              include/kamping/v2/views/with_count_exchange_view.hpp
               include/kamping/v2/views/with_count_view.hpp
               include/kamping/v2/views/with_counts_view.hpp
               include/kamping/v2/views/with_displs_view.hpp

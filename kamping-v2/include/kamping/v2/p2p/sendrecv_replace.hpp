@@ -19,7 +19,7 @@ namespace kamping::v2 {
 /// `source` with `recv_tag`, in one call (`MPI_Sendrecv_replace`).
 ///
 /// The same buffer, count and datatype are used for both directions: `count(send_recv_buf)` elements are sent, and the
-/// received message must not be longer. The default `infer()` therefore rejects deferred receive buffers such as
+/// received message must not be longer. `infer()` therefore rejects deferred receive buffers such as
 /// `views::resize`; use `sendrecv` with a separate receive buffer for messages of unknown size.
 /// @param status Optional: filled with the status of the received message. Defaults to `MPI_STATUS_IGNORE`.
 /// @return The buffer (owned if passed as rvalue, borrowed otherwise).
@@ -40,7 +40,7 @@ auto sendrecv_replace(
     Comm const& comm,
     Status&&    status = MPI_STATUS_IGNORE
 ) -> SRBuf {
-    infer(
+    kamping::v2::infer(
         comm_op::sendrecv_replace{},
         send_recv_buf,
         mpi::experimental::to_rank(dest),

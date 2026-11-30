@@ -231,8 +231,10 @@ void allgather(SBuf&& sbuf, RBuf&& rbuf, Comm const& comm) {
 
 **File:** `kamping-v2/include/kamping/v2/infer.hpp`
 
-Add an operation tag to `kamping::v2::comm_op` (`kamping-v2/include/kamping/v2/comm_op.hpp`) and a default
-`infer()` overload for it:
+Add an operation tag to `kamping::v2::comm_op` (`kamping-v2/include/kamping/v2/comm_op.hpp`), a `default_infer()`
+overload for it, and an `infer()` overload that names the operation's buffers and calls `infer_traits` (see
+"Customizing infer()" below). Both overloads go into `infer.hpp`, above `infer_traits`: its primary template calls
+`default_infer()` qualified, which only finds overloads declared before it.
 
 ```cpp
 namespace kamping::v2 {
@@ -241,14 +243,20 @@ namespace comm_op {
 struct allgather {};
 } // namespace comm_op
 
-// Default infer overload for allgather
+// Default inference for allgather
 template <mpi::experimental::send_buffer SBuf, mpi::experimental::recv_buffer RBuf>
-void infer(comm_op::allgather, SBuf const& sbuf, RBuf& rbuf, MPI_Comm comm) {
+void default_infer(comm_op::allgather, SBuf const& sbuf, RBuf& rbuf, MPI_Comm comm) {
     // If recv is a deferred buffer (has set_recv_count), resize it
     if constexpr (kamping::v2::deferred_recv_buf<RBuf>) {
         int comm_size = mpi::experimental::comm_view{comm}.size();
         rbuf.set_recv_count(comm_size * static_cast<std::ptrdiff_t>(mpi::experimental::count(sbuf)));
     }
+}
+
+// Dispatch: names the buffers, whose types select infer_traits (the primary template calls default_infer)
+template <typename SBuf, typename RBuf>
+decltype(auto) infer(comm_op::allgather, SBuf& sbuf, RBuf& rbuf, MPI_Comm comm) {
+    return infer_traits<comm_op::allgather, std::remove_cvref_t<SBuf>, std::remove_cvref_t<RBuf>>::infer(sbuf, rbuf, comm);
 }
 
 } // namespace kamping::v2
@@ -281,7 +289,7 @@ auto allgather(SBuf&& sbuf, RBuf&& rbuf, Comm const& comm) -> result<SBuf, RBuf>
     result<SBuf, RBuf> res{std::forward<SBuf>(sbuf), std::forward<RBuf>(rbuf)};
     
     // Run infer to discover/resize metadata before MPI call
-    infer(comm_op::allgather{}, res.send, res.recv, mpi::experimental::handle(comm));
+    kamping::v2::infer(comm_op::allgather{}, res.send, res.recv, mpi::experimental::handle(comm));
     
     // Delegate to core layer
     mpi::experimental::allgather(res.send, res.recv, comm);
@@ -294,7 +302,7 @@ auto allgather(SBuf&& sbuf, RBuf&& rbuf, Comm const& comm) -> result<SBuf, RBuf>
 
 **Pattern:**
 1. Construct `result<SBuf, RBuf>` wrapper (ownership preservation handled automatically)
-2. Call `infer(comm_op::allgather{}, ...)` to discover/resize metadata
+2. Call `kamping::v2::infer(comm_op::allgather{}, ...)` (qualified) to discover/resize metadata
 3. Delegate to `mpi::experimental::allgather()`
 4. Return result (supports structured bindings: `auto [s, r] = allgather(...)`)
 
@@ -583,23 +591,29 @@ struct mpi::experimental::handle_traits<CommWrapper> {
 };
 ```
 
-### Custom Infer Overloads
+### Count Exchange Strategies
 
-Add ADL-discovered `infer()` overloads for custom types or operations:
+For variadic operations, `infer()` fills the deferred counts of the receive buffer with a *count exchange strategy*
+(`kamping/v2/count_exchange.hpp`), a function object called as `strategy(comm_op::alltoallv{}, sbuf, recv_counts, comm)`.
+The receive buffer chooses it: `count_exchange_traits<T>` → `t.mpi_count_exchange()` (forwarded through views by
+`view_interface`) → `count_exchange::collective` (the default, mirroring the operation with a collective). Users attach
+a strategy with `views::with_count_exchange(s)`; the view only names it, `infer()` calls it. A strategy that does not
+support an operation is rejected at compile time (`count_exchange_for<S, Op, SBuf>`).
 
-```cpp
-namespace my_namespace {
-    struct CustomOp {};
-    
-    template <typename SBuf, typename RBuf>
-    void infer(CustomOp, SBuf& sbuf, RBuf& rbuf, MPI_Comm comm) {
-        // Custom size discovery logic
-        // Resize rbuf if deferred
-    }
-}
+### Customizing infer(): `infer_traits`
 
-// Called automatically before MPI operation when using a compatible buffer
-```
+`kamping::v2::infer()` has one overload per operation, whose signature names the operation's buffers; it calls
+`infer_traits<Op, Bufs...>::infer(args...)` with their cv-ref-removed types as `Bufs...`. The primary template calls
+`default_infer(Op{}, args...)`, the default overloads in `infer.hpp`. Users specialize `infer_traits` in `kamping::v2`:
+
+- for any buffer types, including types they do not own, and for combinations of send and receive buffer;
+- for families of buffers, with a constrained partial specialization (more specialized than the primary template, so
+  it never competes with the default; overlapping user specializations are ambiguous);
+- to extend the default, by calling `kamping::v2::default_infer(...)` from the specialization.
+
+There are no ADL overloads of `infer()`: with them, the defaults competed with constrained user overloads in overload
+resolution (ambiguity), and lookup depended on associated namespaces. A specialization must be visible wherever the
+operation is called with its buffer types; declare it next to the buffer type.
 
 ---
 

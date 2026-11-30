@@ -30,7 +30,7 @@ template <
     mpi::experimental::convertible_to_mpi_handle<MPI_Comm> Comm>
 auto scan(SBuf&& sbuf, RBuf&& rbuf, Op const& op, Comm const& comm) -> result<SBuf, RBuf> {
     result<SBuf, RBuf> res{std::forward<SBuf>(sbuf), std::forward<RBuf>(rbuf)};
-    infer(
+    kamping::v2::infer(
         comm_op::scan{},
         res.send,
         res.recv,

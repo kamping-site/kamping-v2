@@ -23,7 +23,7 @@
 /// it returns the buffers and the caller must complete the request.
 ///
 /// **Synchronous work on the caller's thread.** Before `MPI_Isendrecv` is issued, the
-/// `infer(comm_op::sendrecv, ...)` customization point runs. For a deferred receive buffer (e.g. `views::resize`) it
+/// `infer(comm_op::sendrecv, ...)` runs. For a deferred receive buffer (e.g. `views::resize`) it
 /// performs a **blocking** `MPI_Sendrecv` of the counts to size the buffer. Pass a buffer of known size to avoid this.
 
 namespace kamping::v2 {
@@ -51,7 +51,7 @@ auto isendrecv(
     Comm const& comm
 ) -> result<SBuf, RBuf> {
     result<SBuf, RBuf> res{std::forward<SBuf>(sbuf), std::forward<RBuf>(rbuf)};
-    infer(
+    kamping::v2::infer(
         comm_op::sendrecv{},
         res.send,
         res.recv,
