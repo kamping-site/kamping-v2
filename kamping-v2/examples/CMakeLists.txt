@@ -9,3 +9,7 @@ target_compile_features(example_v2_collectives PRIVATE cxx_std_20)
 add_executable(example_v2_getting_started getting_started_example.cpp)
 target_link_libraries(example_v2_getting_started PRIVATE kamping::v2 kamping_v2_warnings)
 target_compile_features(example_v2_getting_started PRIVATE cxx_std_20)
+
+add_executable(benchmark_v2_count_exchange count_exchange_benchmark.cpp)
+target_link_libraries(benchmark_v2_count_exchange PRIVATE kamping::v2 kamping_v2_warnings)
+target_compile_features(benchmark_v2_count_exchange PRIVATE cxx_std_20)
