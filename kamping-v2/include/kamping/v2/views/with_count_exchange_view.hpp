@@ -80,6 +80,10 @@ namespace kamping::v2::views {
 ///
 /// All ranks must choose the same strategy for an operation.
 ///
+/// Supported by alltoallv and allgatherv. On gatherv it is a compile error: only root has a receive buffer, so the
+/// other ranks could not take part in a strategy chosen by it, and `MPI_Gather` already moves exactly one count per
+/// rank, which leaves an alternative exchange nothing to save.
+///
 /// @code{.signature}
 /// template <typename Strategy> auto with_count_exchange(Strategy&& strategy);
 /// @endcode

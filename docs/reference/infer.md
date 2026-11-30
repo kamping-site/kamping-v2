@@ -31,7 +31,8 @@ A variadic receive buffer with deferred counts (`views::auto_counts`, `auto_recv
 send counts of all ranks. By default, `infer()` exchanges them with the collective that mirrors the operation
 (`MPI_Alltoall` for `alltoallv`, `MPI_Allgather` for `allgatherv`). The receive buffer can choose another strategy with
 `views::with_count_exchange`; all ranks must choose the same one. Only the receive buffer chooses: a send buffer that
-chooses a count exchange is a compile error.
+chooses a count exchange is a compile error. So is a strategy on a gatherv receive buffer: only root has one, so the
+other ranks could not follow its choice, and `MPI_Gather` already moves exactly one count per rank.
 
 ```{doxygenview} kamping::v2::views::with_count_exchange
 ```
