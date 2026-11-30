@@ -94,6 +94,17 @@ void receive_counts(RBuf& rbuf, int comm_size, Fill&& fill) {
     rbuf.commit_counts();
 }
 
+/// Rejects a count exchange chosen by the send buffer of a variadic operation: only the receive buffer chooses, so it
+/// would be ignored.
+template <typename SBuf>
+constexpr void check_send_side_count_exchange() {
+    static_assert(
+        !kamping::v2::chooses_count_exchange<SBuf>,
+        "the send buffer chooses a count exchange, but only the receive buffer's choice is used; attach "
+        "views::with_count_exchange to the receive buffer instead"
+    );
+}
+
 /// Fills the deferred counts of `rbuf` with the count exchange it chooses (see count_exchange_of()).
 template <typename Op, typename SBuf, typename RBuf>
 void exchange_counts(Op op, SBuf const& sbuf, RBuf& rbuf, int comm_size, MPI_Comm comm) {
@@ -164,6 +175,7 @@ void default_infer(comm_op::allgather, SBuf const& sbuf, RBuf& rbuf, MPI_Comm co
 /// (see count_exchange.hpp).
 template <mpi::experimental::send_buffer SBuf, mpi::experimental::recv_buffer_v RBuf>
 void default_infer(comm_op::allgatherv, SBuf const& sbuf, RBuf& rbuf, MPI_Comm comm) {
+    v2::detail::check_send_side_count_exchange<SBuf>();
     if constexpr (kamping::v2::deferred_recv_buf_v<RBuf>) {
         v2::detail::exchange_counts(comm_op::allgatherv{}, sbuf, rbuf, mpi::experimental::comm_view{comm}.size(), comm);
     }
@@ -180,6 +192,7 @@ void default_infer(comm_op::alltoall, SBuf const& sbuf, RBuf& rbuf, MPI_Comm /* 
 /// count_exchange.hpp). `sbuf` is non-const for the former.
 template <mpi::experimental::send_buffer_v SBuf, mpi::experimental::recv_buffer_v RBuf>
 void default_infer(comm_op::alltoallv, SBuf& sbuf, RBuf& rbuf, MPI_Comm comm) {
+    v2::detail::check_send_side_count_exchange<SBuf>();
     if constexpr (kamping::v2::deferred_send_buf_v<SBuf> || kamping::v2::deferred_recv_buf_v<RBuf>) {
         int comm_size = mpi::experimental::comm_view{comm}.size();
         if constexpr (kamping::v2::deferred_send_buf_v<SBuf>) {

@@ -86,6 +86,9 @@ struct kamping::v2::count_exchange_traits<traits_buf> {
 
 using stacked_t =
     decltype(std::declval<std::vector<int>&>() | views::auto_counts | views::with_count_exchange(counting_exchange{}) | views::auto_displs);
+static_assert(v2::chooses_count_exchange<stacked_t>, "chosen by a member, forwarded through views");
+static_assert(v2::chooses_count_exchange<traits_buf>, "chosen by count_exchange_traits");
+static_assert(!v2::chooses_count_exchange<std::vector<int>>);
 static_assert(v2::has_mpi_count_exchange<stacked_t>, "the chosen exchange is forwarded through views stacked on top");
 static_assert(v2::deferred_recv_buf_v<stacked_t>);
 static_assert(

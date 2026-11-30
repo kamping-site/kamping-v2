@@ -64,6 +64,12 @@ struct collective {
 template <typename T>
 struct count_exchange_traits {};
 
+/// @brief `T` chooses a count exchange: through a `count_exchange_traits<T>` specialization or a `mpi_count_exchange()`
+/// member (also forwarded through views).
+template <typename T>
+concept chooses_count_exchange = requires(T& t) { count_exchange_traits<std::remove_cvref_t<T>>::count_exchange(t); }
+                                 || kamping::v2::has_mpi_count_exchange<T>;
+
 /// @brief Returns the count exchange strategy chosen by `buf`: `count_exchange_traits<T>::count_exchange(buf)` if
 /// specialized, else `buf.mpi_count_exchange()` (forwarded through views, see `views::with_count_exchange`), else
 /// `count_exchange::collective{}`.
