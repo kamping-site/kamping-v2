@@ -42,7 +42,7 @@ auto sendrecv(
     Status&&    status = MPI_STATUS_IGNORE
 ) -> result<SBuf, RBuf> {
     result<SBuf, RBuf> res{std::forward<SBuf>(sbuf), std::forward<RBuf>(rbuf)};
-    infer(
+    kamping::v2::infer(
         comm_op::sendrecv{},
         res.send,
         res.recv,

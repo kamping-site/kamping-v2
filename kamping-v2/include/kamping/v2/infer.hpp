@@ -30,14 +30,14 @@
 #include "mpi/sentinels.hpp"
 
 /// @file
-/// infer() is a customization point that transfers metadata from the sending to the receiving
-/// side before an MPI operation is issued. The default overloads below size deferred receive
-/// buffers (see deferred_recv_buf / deferred_recv_buf_v) and are no-ops for all other buffers.
-/// Users can provide their own overloads via ADL for custom buffer types or to transfer
-/// additional metadata alongside the count.
+/// infer() transfers metadata from the sending to the receiving side before an MPI operation is issued. The overloads
+/// below size deferred receive buffers (see deferred_recv_buf / deferred_recv_buf_v) and are no-ops for all other
+/// buffers. There is one overload per operation, selected by an operation tag (comm_op::recv, comm_op::allgather, ...).
 ///
-/// Dispatch is on operation tag types (comm_op::recv, comm_op::allgather, ...) rather than an enum, so
-/// users can add new tags without modifying this header.
+/// infer() is not a customization point: the wrappers call it qualified, as `kamping::v2::infer(...)`. Buffers take
+/// part through members, which views forward: the deferred-buffer protocol (`set_recv_count()`, `set_comm_size()`,
+/// `commit_counts()`) and the choice of count exchange (`mpi_count_exchange()`, see count_exchange.hpp). A wrapper for
+/// a new operation calls infer() for an existing tag, or does its own metadata exchange.
 
 namespace kamping::v2 {
 
@@ -215,8 +215,7 @@ void infer(
 /// sendrecv_replace: nothing to infer for a buffer of known size.
 ///
 /// A deferred buffer is rejected: `MPI_Sendrecv_replace` uses one count for both directions, so the buffer cannot be
-/// sized to the incoming message without changing what is sent. Buffer types that can handle this themselves, e.g.
-/// by exchanging additional metadata, can provide their own overload.
+/// sized to the incoming message without changing what is sent.
 template <mpi::experimental::send_recv_buffer SRBuf>
 void infer(
     comm_op::sendrecv_replace,

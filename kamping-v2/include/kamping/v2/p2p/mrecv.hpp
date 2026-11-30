@@ -23,7 +23,7 @@ namespace kamping::v2 {
 
 /// @brief Receives the message matched by `probe` into `rbuf` (`MPI_Mrecv`).
 ///
-/// Calls the `infer(comm_op::mrecv, ...)` customization point first; the default overload sizes a deferred recv
+/// Calls `infer(comm_op::mrecv, ...)` first; the default overload sizes a deferred recv
 /// buffer (e.g. `views::resize`) from the probed count, so no further probing is needed. Takes `probe` by value, so
 /// the caller must hand it over with `std::move` — the message can be received only once.
 /// @param status Optional: filled with the status of the receive. Defaults to `MPI_STATUS_IGNORE`.
@@ -36,7 +36,7 @@ auto mrecv(RBuf&& rbuf, probe_result probe, Status&& status = MPI_STATUS_IGNORE)
         kamping::v2::supports_matched_probe<std::remove_cvref_t<RBuf>>,
         "This buffer type does not support matched receives (supports_matched_probe is false)."
     );
-    infer(comm_op::mrecv{}, rbuf, std::as_const(probe));
+    kamping::v2::infer(comm_op::mrecv{}, rbuf, std::as_const(probe));
     mpi::experimental::mrecv(rbuf, probe, std::forward<Status>(status));
     return std::forward<RBuf>(rbuf);
 }
@@ -54,7 +54,7 @@ auto imrecv(Request&& request, RBuf&& rbuf, probe_result probe) -> RBuf {
         kamping::v2::supports_matched_probe<std::remove_cvref_t<RBuf>>,
         "This buffer type does not support matched receives (supports_matched_probe is false)."
     );
-    infer(comm_op::mrecv{}, rbuf, std::as_const(probe));
+    kamping::v2::infer(comm_op::mrecv{}, rbuf, std::as_const(probe));
     mpi::experimental::imrecv(rbuf, probe, std::forward<Request>(request));
     return std::forward<RBuf>(rbuf);
 }
@@ -72,7 +72,7 @@ auto imrecv(RBuf&& rbuf, probe_result probe) -> iresult<RBuf> {
         "This buffer type does not support matched receives (supports_matched_probe is false)."
     );
     iresult<RBuf> res{std::forward<RBuf>(rbuf)};
-    infer(comm_op::mrecv{}, res.view(), std::as_const(probe));
+    kamping::v2::infer(comm_op::mrecv{}, res.view(), std::as_const(probe));
     mpi::experimental::imrecv(res.view(), probe, res.mpi_handle_ptr());
     return res;
 }

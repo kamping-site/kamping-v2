@@ -28,7 +28,13 @@ template <
     mpi::experimental::convertible_to_mpi_handle<MPI_Comm> Comm>
 auto gatherv(SBuf&& sbuf, RBuf&& rbuf, Root root, Comm const& comm) -> result<SBuf, RBuf> {
     result<SBuf, RBuf> res{std::forward<SBuf>(sbuf), std::forward<RBuf>(rbuf)};
-    infer(comm_op::gatherv{}, res.send, res.recv, mpi::experimental::to_rank(root), mpi::experimental::handle(comm));
+    kamping::v2::infer(
+        comm_op::gatherv{},
+        res.send,
+        res.recv,
+        mpi::experimental::to_rank(root),
+        mpi::experimental::handle(comm)
+    );
     mpi::experimental::gatherv(res.send, res.recv, std::move(root), comm);
     return res;
 }

@@ -231,7 +231,7 @@ void allgather(SBuf&& sbuf, RBuf&& rbuf, Comm const& comm) {
 
 **File:** `kamping-v2/include/kamping/v2/infer.hpp`
 
-Add an operation tag to `kamping::v2::comm_op` (`kamping-v2/include/kamping/v2/comm_op.hpp`) and a default
+Add an operation tag to `kamping::v2::comm_op` (`kamping-v2/include/kamping/v2/comm_op.hpp`) and an
 `infer()` overload for it:
 
 ```cpp
@@ -241,7 +241,7 @@ namespace comm_op {
 struct allgather {};
 } // namespace comm_op
 
-// Default infer overload for allgather
+// infer overload for allgather
 template <mpi::experimental::send_buffer SBuf, mpi::experimental::recv_buffer RBuf>
 void infer(comm_op::allgather, SBuf const& sbuf, RBuf& rbuf, MPI_Comm comm) {
     // If recv is a deferred buffer (has set_recv_count), resize it
@@ -281,7 +281,7 @@ auto allgather(SBuf&& sbuf, RBuf&& rbuf, Comm const& comm) -> result<SBuf, RBuf>
     result<SBuf, RBuf> res{std::forward<SBuf>(sbuf), std::forward<RBuf>(rbuf)};
     
     // Run infer to discover/resize metadata before MPI call
-    infer(comm_op::allgather{}, res.send, res.recv, mpi::experimental::handle(comm));
+    kamping::v2::infer(comm_op::allgather{}, res.send, res.recv, mpi::experimental::handle(comm));
     
     // Delegate to core layer
     mpi::experimental::allgather(res.send, res.recv, comm);
@@ -294,7 +294,7 @@ auto allgather(SBuf&& sbuf, RBuf&& rbuf, Comm const& comm) -> result<SBuf, RBuf>
 
 **Pattern:**
 1. Construct `result<SBuf, RBuf>` wrapper (ownership preservation handled automatically)
-2. Call `infer(comm_op::allgather{}, ...)` to discover/resize metadata
+2. Call `kamping::v2::infer(comm_op::allgather{}, ...)` (qualified) to discover/resize metadata
 3. Delegate to `mpi::experimental::allgather()`
 4. Return result (supports structured bindings: `auto [s, r] = allgather(...)`)
 
@@ -592,23 +592,12 @@ The receive buffer chooses it: `count_exchange_traits<T>` → `t.mpi_count_excha
 a strategy with `views::with_count_exchange(s)`; the view only names it, `infer()` calls it. A strategy that does not
 support an operation is rejected at compile time (`count_exchange_for<S, Op, SBuf>`).
 
-### Custom Infer Overloads
+### No Custom Infer Overloads
 
-Add ADL-discovered `infer()` overloads for custom types or operations:
-
-```cpp
-namespace my_namespace {
-    struct CustomOp {};
-    
-    template <typename SBuf, typename RBuf>
-    void infer(CustomOp, SBuf& sbuf, RBuf& rbuf, MPI_Comm comm) {
-        // Custom size discovery logic
-        // Resize rbuf if deferred
-    }
-}
-
-// Called automatically before MPI operation when using a compatible buffer
-```
+`infer()` is called qualified and is not a customization point: an ADL overload for a buffer type would stop matching
+once the buffer is wrapped by another view, could pick up unrelated functions named `infer`, and would replace the
+whole operation. Buffers take part through members instead, which `view_interface` forwards: the deferred-buffer
+protocol, and `mpi_count_exchange()` (see Count Exchange Strategies above).
 
 ---
 

@@ -134,7 +134,7 @@ v2 is organized into four explicit layers. Each layer depends only on the layers
 - `mpi::experimental::handle` / `handle_ptr` / `to_rank` / `to_tag` — extract raw MPI handles from any wrapper.
 
 **Language bindings (kamping-v2)** — C++ ergonomics and MPI convenience on top of the bridge:
-- `infer()` protocol: operation-tagged ADL hook that resolves unknown recv sizes (via `MPI_Mprobe`) or variadic counts before the MPI call is issued.
+- `infer()` protocol: operation-tagged step, called qualified, that resolves unknown recv sizes (via `MPI_Mprobe`) or variadic counts before the MPI call is issued.
 - Deferred buffer concepts (`deferred_recv_buf`, `deferred_recv_buf_v`) and the views that implement them: `resize`, `resize_v`, `auto_counts`.
 - `auto_displs` — computes displacements via `exclusive_scan`; tags result as `has_monotonic_displs` to enable O(1) resize.
 - `iresult<Buf>` — move-only non-blocking handle; stores the buffer on the heap via `unique_ptr<all_t<Buf>>` so the pointer captured by MPI remains stable after a move.
@@ -207,7 +207,7 @@ Before issuing an MPI call, `kamping::v2::` wrappers call `infer(comm_op::XXX{},
 - For `deferred_recv_buf` targets: probe the network (`MPI_Mprobe`) and call `set_recv_count(n)` so the buffer resizes before the actual receive.
 - For variadic operations: call `set_comm_size` and let MPI write directly into the counts buffer.
 
-Users can add new ADL overloads of `infer()` for custom buffer types or to exchange additional metadata.
+`infer()` is not a customization point (no ADL overloads). Buffers take part through members that views forward: the deferred-buffer protocol, and `mpi_count_exchange()` to choose how variadic counts are exchanged (`kamping/v2/count_exchange.hpp`, attached with `views::with_count_exchange(strategy)`).
 
 ### Non-Blocking Operations (`kamping-v2/include/kamping/v2/iresult.hpp`)
 

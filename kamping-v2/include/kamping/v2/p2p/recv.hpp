@@ -25,15 +25,15 @@ namespace detail {
 /// nothing for a buffer of known size.
 template <typename RBuf, typename RecvFn, typename MrecvFn>
 void infer_and_recv(RBuf& rbuf, int source, int tag, MPI_Comm comm, RecvFn&& recv_fn, MrecvFn&& mrecv_fn) {
-    using infer_result_t = decltype(infer(comm_op::recv{}, rbuf, source, tag, comm));
+    using infer_result_t = decltype(kamping::v2::infer(comm_op::recv{}, rbuf, source, tag, comm));
     if constexpr (std::is_same_v<infer_result_t, MPI_Message>) {
-        MPI_Message msg = infer(comm_op::recv{}, rbuf, source, tag, comm);
+        MPI_Message msg = kamping::v2::infer(comm_op::recv{}, rbuf, source, tag, comm);
         mrecv_fn(&msg);
     } else if constexpr (std::is_same_v<infer_result_t, std::pair<int, int>>) {
-        auto [resolved_source, resolved_tag] = infer(comm_op::recv{}, rbuf, source, tag, comm);
+        auto [resolved_source, resolved_tag] = kamping::v2::infer(comm_op::recv{}, rbuf, source, tag, comm);
         recv_fn(resolved_source, resolved_tag);
     } else {
-        infer(comm_op::recv{}, rbuf, source, tag, comm);
+        kamping::v2::infer(comm_op::recv{}, rbuf, source, tag, comm);
         recv_fn(source, tag);
     }
 }

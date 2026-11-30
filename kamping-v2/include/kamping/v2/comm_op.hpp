@@ -2,10 +2,11 @@
 // SPDX-License-Identifier: BSL-1.0
 
 /// @file
-/// Operation tags for the infer() customization point (see infer.hpp).
+/// Operation tags for infer() (see infer.hpp).
 ///
-/// Each `kamping::v2::` wrapper calls `infer(comm_op::<operation>{}, ...)` before issuing its MPI call. Tags are types
-/// rather than enumerators so that overloads can be added for new operations without modifying this header.
+/// Each `kamping::v2::` wrapper calls `kamping::v2::infer(comm_op::<operation>{}, ...)` before issuing its MPI call.
+/// Count exchange strategies are also called with the tag (see count_exchange.hpp). Tags are types rather than
+/// enumerators so that a strategy can implement the operations it supports as overloads.
 
 #pragma once
 

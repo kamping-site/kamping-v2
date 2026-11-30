@@ -48,17 +48,17 @@ send counts of all ranks. By default, `infer()` exchanges them with the collecti
 ```{doxygenstruct} kamping::v2::count_exchange_traits
 ```
 
-## The `infer()` customization point
+## `infer()`
 
-Add an overload of `infer()` for your own buffer types in their namespace; it is found by argument-dependent
-lookup. The overloads below are the defaults.
+`infer()` is called qualified by the wrappers and is not a customization point; buffers take part through the members
+above. One overload per operation:
 
 ```{doxygenoverloads} kamping::v2::infer
 ```
 
 ## Operation tags
 
-Each operation passes an empty tag type from `kamping::v2::comm_op` as first argument, e.g.
-`comm_op::allgatherv{}`, so that `infer()` overloads can be written per operation: `recv`, `mrecv`, `sendrecv`,
-`bcast`, `gather`, `gatherv`, `scatter`, `scatterv`, `allgather`, `allgatherv`, `alltoall`, `alltoallv`, `reduce`,
-`allreduce`, `scan`, `exscan`.
+Each operation passes an empty tag type from `kamping::v2::comm_op` as first argument, e.g. `comm_op::allgatherv{}`,
+which selects the `infer()` overload and the overload of a count exchange strategy: `recv`, `mrecv`, `sendrecv`,
+`sendrecv_replace`, `bcast`, `gather`, `gatherv`, `scatter`, `scatterv`, `allgather`, `allgatherv`, `alltoall`,
+`alltoallv`, `reduce`, `allreduce`, `scan`, `exscan`.
