@@ -20,9 +20,10 @@
 namespace kamping::v2 {
 /// @brief Result of a matched probe: the matched message together with its status.
 ///
-/// Provides the status accessors (`source()`, `tag()`, `count()`) directly and satisfies
-/// `convertible_to_mpi_handle_ptr<MPI_Message>`, so it can be passed to `mrecv()` / `imrecv()` to receive the message.
-/// Move-only: it terminates the program if destroyed while the matched message has not been received or released.
+/// Provides the status accessors (`source()`, `tag()`, `count()`) directly, converts to a status view like `status`,
+/// and satisfies `convertible_to_mpi_handle_ptr<MPI_Message>`, so it can be passed to `mrecv()` / `imrecv()` to receive
+/// the message. Move-only: it terminates the program if destroyed while the matched message has not been received or
+/// released.
 class probe_result : public status_accessors<probe_result> {
 public:
     /// @return A read-only view of the status of the matched message.
@@ -34,6 +35,19 @@ public:
     status_view status() {
         return _status;
     }
+
+    /// @brief Implicit conversion to a read-only view of the status, so a `probe_result` can be passed wherever a
+    /// status is expected, like a `status`. The view borrows; not available on rvalues, whose status would dangle.
+    operator const_status_view() const& noexcept {
+        return _status;
+    }
+    operator const_status_view() const&& = delete;
+
+    /// @brief Implicit conversion to a view of the status; see the overload above.
+    operator status_view() & noexcept {
+        return _status;
+    }
+    operator status_view() && = delete;
 
     /// @return The matched `MPI_Message` handle (for `handle`).
     [[nodiscard]] MPI_Message mpi_handle() const {

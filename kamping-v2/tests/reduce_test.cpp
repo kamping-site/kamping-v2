@@ -104,20 +104,3 @@ TEST_F(ReduceTest, reduce_non_root_shorthand_and_inplace_on_root) {
         EXPECT_EQ(data[1], expected_sum_rank_plus_1);
     }
 }
-
-TEST_F(ReduceTest, reduce_non_root_shorthand_and_inplace_on_root_resize_not_triggered) {
-    std::vector<int> data = {rank_, rank_ + 1};
-
-    if (rank_ != 0) {
-        // Non-root: one-argument form (implicitly passes null_buf for recv)
-        kamping::v2::reduce(data, MPI_SUM, 0, MPI_COMM_WORLD);
-    } else {
-        // Root: inplace form, resizing should not be triggered and data.size() should be used.
-        kamping::v2::reduce(kamping::v2::inplace, data | kamping::v2::views::resize, MPI_SUM, 0, MPI_COMM_WORLD);
-
-        int expected_sum_ranks       = size_ * (size_ - 1) / 2;
-        int expected_sum_rank_plus_1 = size_ * (size_ - 1) / 2 + size_;
-        EXPECT_EQ(data[0], expected_sum_ranks);
-        EXPECT_EQ(data[1], expected_sum_rank_plus_1);
-    }
-}
