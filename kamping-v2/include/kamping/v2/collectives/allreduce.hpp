@@ -20,7 +20,7 @@ namespace kamping::v2 {
 /// Reduces `sbuf` across all ranks with `op` and stores the result in `rbuf` on every rank (`MPI_Allreduce`).
 ///
 /// Pass `inplace` as `sbuf` to use `rbuf` for both input and output. `rbuf` may be a deferred receive buffer (e.g.
-/// `views::resize`).
+/// `views::resize`), but not together with `inplace`, since the data in `rbuf` then determines the count.
 /// @param op Reduction operation: an `MPI_Op`, a standard functor such as `std::plus<>`, or the result of `make_op`.
 /// @return The send and receive buffer (owned if passed as rvalue, borrowed otherwise).
 template <

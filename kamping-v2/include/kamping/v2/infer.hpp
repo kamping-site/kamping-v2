@@ -7,6 +7,8 @@
 #include <cstdio>
 #include <exception>
 #include <optional>
+#include <span>
+#include <type_traits>
 #include <utility>
 
 #include <mpi.h>
@@ -24,6 +26,7 @@
 #include "mpi/comm.hpp"
 #include "mpi/p2p/probe.hpp"
 #include "mpi/p2p/sendrecv.hpp"
+#include "mpi/sentinels.hpp"
 
 /// @file
 /// infer() is a customization point that transfers metadata from the sending to the receiving
@@ -56,6 +59,38 @@ inline std::ptrdiff_t checked_recv_count(std::optional<int> count) noexcept {
     }
     return static_cast<std::ptrdiff_t>(*count);
 }
+
+/// Sizes a deferred receive buffer from a probed message (`probe_result` or `status`).
+template <mpi::experimental::recv_buffer RBuf, typename Probe>
+void size_from_probe(RBuf& rbuf, Probe const& probe) {
+    rbuf.set_recv_count(checked_recv_count(probe.count(mpi::experimental::type(rbuf))));
+}
+
+/// Sizes a deferred receive buffer to `factor * count(sbuf)`, for operations whose receive count follows from the send
+/// count by MPI's matching rules. A no-op for other receive buffers.
+///
+/// With `inplace`, the receive buffer already holds this rank's data and its size, so it cannot be deferred.
+template <mpi::experimental::send_buffer SBuf, mpi::experimental::recv_buffer RBuf>
+void size_from_send_count(SBuf const& sbuf, RBuf& rbuf, std::ptrdiff_t factor) {
+    static_assert(
+        !(kamping::v2::deferred_recv_buf<RBuf>
+          && std::is_same_v<std::remove_cvref_t<SBuf>, mpi::experimental::inplace_t>),
+        "with inplace, the receive buffer holds the data and determines the count, so it cannot be a deferred receive "
+        "buffer (e.g. views::resize); pass the container directly"
+    );
+    if constexpr (kamping::v2::deferred_recv_buf<RBuf>) {
+        rbuf.set_recv_count(factor * static_cast<std::ptrdiff_t>(mpi::experimental::count(sbuf)));
+    }
+}
+
+/// Fills the deferred counts of a variadic receive buffer: sizes them for `comm_size` ranks, lets `fill` write them
+/// (e.g. with a collective), then commits them so that views stacked on top can update derived state.
+template <typename RBuf, typename Fill>
+void receive_counts(RBuf& rbuf, int comm_size, Fill&& fill) {
+    rbuf.set_comm_size(comm_size);
+    std::forward<Fill>(fill)(mpi::experimental::counts(rbuf));
+    rbuf.commit_counts();
+}
 } // namespace detail
 
 // ---- Default infer() overloads ----------------------------------------------
@@ -73,11 +108,11 @@ auto infer(comm_op::recv, RBuf& rbuf, int source, int tag, MPI_Comm comm) {
             // can issue a targeted MPI_Recv rather than a wildcard one.
             v2::status status;
             mpi::experimental::probe(source, tag, comm, status);
-            rbuf.set_recv_count(v2::detail::checked_recv_count(status.count(mpi::experimental::type(rbuf))));
+            v2::detail::size_from_probe(rbuf, status);
             return std::pair{status.source(), status.tag()};
         } else {
             auto res = v2::mprobe(source, tag, comm);
-            rbuf.set_recv_count(v2::detail::checked_recv_count(res.count(mpi::experimental::type(rbuf))));
+            v2::detail::size_from_probe(rbuf, res);
             return res.release();
         }
     }
@@ -87,7 +122,7 @@ auto infer(comm_op::recv, RBuf& rbuf, int source, int tag, MPI_Comm comm) {
 template <mpi::experimental::recv_buffer RBuf>
 void infer(comm_op::mrecv, RBuf& rbuf, v2::probe_result const& probe) {
     if constexpr (kamping::v2::deferred_recv_buf<RBuf>) {
-        rbuf.set_recv_count(v2::detail::checked_recv_count(probe.count(mpi::experimental::type(rbuf))));
+        v2::detail::size_from_probe(rbuf, probe);
     }
 }
 
@@ -104,12 +139,11 @@ auto infer(comm_op::bcast, SRBuf& srbuf, int root, MPI_Comm comm) {
     }
 }
 
-/// allgather: sizes a deferred receive buffer to `comm_size * count(sbuf)`.
+/// allgather: sizes a deferred receive buffer to `comm_size * count(sbuf)`; not with `inplace`.
 template <mpi::experimental::send_buffer SBuf, mpi::experimental::recv_buffer RBuf>
 void infer(comm_op::allgather, SBuf const& sbuf, RBuf& rbuf, MPI_Comm comm) {
     if constexpr (kamping::v2::deferred_recv_buf<RBuf>) {
-        int comm_size = mpi::experimental::comm_view{comm}.size();
-        rbuf.set_recv_count(comm_size * static_cast<std::ptrdiff_t>(mpi::experimental::count(sbuf)));
+        v2::detail::size_from_send_count(sbuf, rbuf, mpi::experimental::comm_view{comm}.size());
     }
 }
 
@@ -117,20 +151,17 @@ void infer(comm_op::allgather, SBuf const& sbuf, RBuf& rbuf, MPI_Comm comm) {
 template <mpi::experimental::send_buffer SBuf, mpi::experimental::recv_buffer_v RBuf>
 void infer(comm_op::allgatherv, SBuf const& sbuf, RBuf& rbuf, MPI_Comm comm) {
     if constexpr (kamping::v2::deferred_recv_buf_v<RBuf>) {
-        int comm_size  = mpi::experimental::comm_view{comm}.size();
         int send_count = static_cast<int>(mpi::experimental::count(sbuf));
-        rbuf.set_comm_size(comm_size);
-        mpi::experimental::allgather(v2::views::ref_single(send_count), mpi::experimental::counts(rbuf), comm);
-        rbuf.commit_counts();
+        v2::detail::receive_counts(rbuf, mpi::experimental::comm_view{comm}.size(), [&](std::span<int> recv_counts) {
+            mpi::experimental::allgather(v2::views::ref_single(send_count), recv_counts, comm);
+        });
     }
 }
 
-/// alltoall: sizes a deferred receive buffer to `count(sbuf)`.
+/// alltoall: sizes a deferred receive buffer to `count(sbuf)`; not with `inplace`.
 template <mpi::experimental::send_buffer SBuf, mpi::experimental::recv_buffer RBuf>
 void infer(comm_op::alltoall, SBuf const& sbuf, RBuf& rbuf, MPI_Comm /* comm */) {
-    if constexpr (kamping::v2::deferred_recv_buf<RBuf>) {
-        rbuf.set_recv_count(static_cast<std::ptrdiff_t>(mpi::experimental::count(sbuf)));
-    }
+    v2::detail::size_from_send_count(sbuf, rbuf, 1);
 }
 
 /// alltoallv: tells a deferred send buffer (e.g. flatten_v_view) the communicator size so it can lay out its counts,
@@ -143,9 +174,9 @@ void infer(comm_op::alltoallv, SBuf& sbuf, RBuf& rbuf, MPI_Comm comm) {
             sbuf.set_comm_size(comm_size);
         }
         if constexpr (kamping::v2::deferred_recv_buf_v<RBuf>) {
-            rbuf.set_comm_size(comm_size);
-            mpi::experimental::alltoall(mpi::experimental::counts(sbuf), mpi::experimental::counts(rbuf), comm);
-            rbuf.commit_counts();
+            v2::detail::receive_counts(rbuf, comm_size, [&](std::span<int> recv_counts) {
+                mpi::experimental::alltoall(mpi::experimental::counts(sbuf), recv_counts, comm);
+            });
         }
     }
 }
@@ -194,33 +225,29 @@ void infer(
     );
 }
 
-/// reduce: sizes a deferred receive buffer on root to `count(sbuf)`.
+/// reduce: sizes a deferred receive buffer on root to `count(sbuf)`; not with `inplace`.
 template <mpi::experimental::send_buffer SBuf, mpi::experimental::recv_buffer RBuf>
 void infer(comm_op::reduce, SBuf const& sbuf, RBuf& rbuf, MPI_Op, int root, MPI_Comm comm) {
     if constexpr (kamping::v2::deferred_recv_buf<RBuf>) {
-        if (mpi::experimental::comm_view{comm}.rank() == root && mpi::experimental::ptr(sbuf) != MPI_IN_PLACE) {
-            rbuf.set_recv_count(static_cast<std::ptrdiff_t>(mpi::experimental::count(sbuf)));
+        if (mpi::experimental::comm_view{comm}.rank() == root) {
+            v2::detail::size_from_send_count(sbuf, rbuf, 1);
         }
     }
 }
 
-/// allreduce: sizes a deferred receive buffer to `count(sbuf)`.
+/// allreduce: sizes a deferred receive buffer to `count(sbuf)`; not with `inplace`.
 template <mpi::experimental::send_buffer SBuf, mpi::experimental::recv_buffer RBuf>
 void infer(comm_op::allreduce, SBuf const& sbuf, RBuf& rbuf, MPI_Op, MPI_Comm) {
-    if constexpr (kamping::v2::deferred_recv_buf<RBuf>) {
-        if (mpi::experimental::ptr(sbuf) != MPI_IN_PLACE) {
-            rbuf.set_recv_count(static_cast<std::ptrdiff_t>(mpi::experimental::count(sbuf)));
-        }
-    }
+    v2::detail::size_from_send_count(sbuf, rbuf, 1);
 }
 
-/// gather: sizes a deferred receive buffer on root to `comm_size * count(sbuf)`.
+/// gather: sizes a deferred receive buffer on root to `comm_size * count(sbuf)`; not with `inplace`.
 template <mpi::experimental::send_buffer SBuf, mpi::experimental::recv_buffer RBuf>
 void infer(comm_op::gather, SBuf const& sbuf, RBuf& rbuf, int root, MPI_Comm comm) {
     if constexpr (kamping::v2::deferred_recv_buf<RBuf>) {
         mpi::experimental::comm_view cv{comm};
         if (cv.rank() == root) {
-            rbuf.set_recv_count(cv.size() * static_cast<std::ptrdiff_t>(mpi::experimental::count(sbuf)));
+            v2::detail::size_from_send_count(sbuf, rbuf, cv.size());
         }
     }
 }
@@ -269,24 +296,16 @@ void infer(comm_op::scatterv, SBuf& sbuf, RBuf& rbuf, int root, MPI_Comm comm) {
     }
 }
 
-/// scan: sizes a deferred receive buffer to `count(sbuf)`.
+/// scan: sizes a deferred receive buffer to `count(sbuf)`; not with `inplace`.
 template <mpi::experimental::send_buffer SBuf, mpi::experimental::recv_buffer RBuf>
 void infer(comm_op::scan, SBuf const& sbuf, RBuf& rbuf, MPI_Op, MPI_Comm) {
-    if constexpr (kamping::v2::deferred_recv_buf<RBuf>) {
-        if (mpi::experimental::ptr(sbuf) != MPI_IN_PLACE) {
-            rbuf.set_recv_count(static_cast<std::ptrdiff_t>(mpi::experimental::count(sbuf)));
-        }
-    }
+    v2::detail::size_from_send_count(sbuf, rbuf, 1);
 }
 
-/// exscan: sizes a deferred receive buffer to `count(sbuf)`.
+/// exscan: sizes a deferred receive buffer to `count(sbuf)`; not with `inplace`.
 template <mpi::experimental::send_buffer SBuf, mpi::experimental::recv_buffer RBuf>
 void infer(comm_op::exscan, SBuf const& sbuf, RBuf& rbuf, MPI_Op, MPI_Comm) {
-    if constexpr (kamping::v2::deferred_recv_buf<RBuf>) {
-        if (mpi::experimental::ptr(sbuf) != MPI_IN_PLACE) {
-            rbuf.set_recv_count(static_cast<std::ptrdiff_t>(mpi::experimental::count(sbuf)));
-        }
-    }
+    v2::detail::size_from_send_count(sbuf, rbuf, 1);
 }
 
 } // namespace kamping::v2

@@ -20,7 +20,7 @@ namespace kamping::v2 {
 /// Computes the exclusive prefix reduction of `sbuf` over the ranks with `op` into `rbuf` (`MPI_Exscan`).
 ///
 /// Pass `inplace` as `sbuf` to use `rbuf` for both input and output. `rbuf` may be a deferred receive buffer (e.g.
-/// `views::resize`).
+/// `views::resize`), but not together with `inplace`, since the data in `rbuf` then determines the count.
 ///
 /// The content of `rbuf` on rank 0 is undefined after the call, as in MPI.
 /// @param op Reduction operation: an `MPI_Op`, a standard functor such as `std::plus<>`, or the result of `make_op`.
