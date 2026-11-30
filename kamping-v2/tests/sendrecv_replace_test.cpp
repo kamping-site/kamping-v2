@@ -161,7 +161,17 @@ TEST_F(V2SendrecvReplaceTest, CoreWrapper) {
     EXPECT_EQ(g_sendrecv_replace_calls, 1);
 }
 
-// A deferred buffer is accepted if an infer() overload for it exists; it runs before MPI_Sendrecv_replace.
+// A deferred buffer is accepted if an infer_traits specialization for it exists; it runs before MPI_Sendrecv_replace.
+TEST_F(V2SendrecvReplaceTest, DeferredBufferWithOwnInferTraits) {
+    custom::same_size_buf buf{{rank, rank, rank}};
+    kamping::v2::sendrecv_replace(buf, right, left, comm);
+
+    EXPECT_EQ(buf.infer_calls, 1);
+    EXPECT_EQ(buf.data, std::vector<int>(3, left));
+    EXPECT_EQ(g_sendrecv_replace_calls, 1);
+}
+
+// Neighbors given as rank types: a periodic rank wraps around, a nonperiodic rank beyond the ends is MPI_PROC_NULL.
 TEST_F(V2SendrecvReplaceTest, RankTypes) {
     auto const       me = kamping::v2::periodic_rank(comm);
     std::vector<int> buf{rank, rank};

@@ -37,6 +37,22 @@ struct alltoallv_only_exchange {
     void operator()(v2::comm_op::alltoallv, SBuf const&, std::span<int>, MPI_Comm) const {}
 };
 
+/// A move-only strategy (e.g. one owning a window); counts its calls.
+struct move_only_exchange {
+    int* calls;
+    explicit move_only_exchange(int* c) : calls(c) {}
+    move_only_exchange(move_only_exchange const&)            = delete;
+    move_only_exchange& operator=(move_only_exchange const&) = delete;
+    move_only_exchange(move_only_exchange&&)                 = default;
+    move_only_exchange& operator=(move_only_exchange&&)      = default;
+
+    template <typename Op, typename SBuf>
+    void operator()(Op op, SBuf const& sbuf, std::span<int> recv_counts, MPI_Comm comm) const {
+        ++*calls;
+        v2::count_exchange::collective{}(op, sbuf, recv_counts, comm);
+    }
+};
+
 /// A buffer type "not owned" by the user that chooses its exchange through count_exchange_traits.
 struct traits_buf {
     std::vector<int> data;
@@ -84,10 +100,15 @@ struct kamping::v2::count_exchange_traits<traits_buf> {
     }
 };
 
-using stacked_t =
-    decltype(std::declval<std::vector<int>&>() | views::auto_counts | views::with_count_exchange(counting_exchange{}) | views::auto_displs);
+using counts_t    = decltype(std::declval<std::vector<int>&>() | views::auto_counts);
+using exchanged_t = decltype(std::declval<counts_t>() | views::with_count_exchange(counting_exchange{}));
+using stacked_t   = decltype(std::declval<exchanged_t>() | views::auto_displs);
 static_assert(v2::chooses_count_exchange<stacked_t>, "chosen by a member, forwarded through views");
 static_assert(v2::chooses_count_exchange<traits_buf>, "chosen by count_exchange_traits");
+static_assert(
+    v2::chooses_count_exchange<decltype(std::declval<traits_buf&>() | views::with_type(MPI_INT))>,
+    "a count_exchange_traits choice is forwarded through views"
+);
 static_assert(!v2::chooses_count_exchange<std::vector<int>>);
 static_assert(v2::has_mpi_count_exchange<stacked_t>, "the chosen exchange is forwarded through views stacked on top");
 static_assert(v2::deferred_recv_buf_v<stacked_t>);
@@ -188,4 +209,48 @@ TEST_F(CountExchangeTest, exchange_chosen_by_traits) {
     v2::alltoallv(data | views::with_counts(counts) | views::auto_displs, recv, MPI_COMM_WORLD);
     EXPECT_EQ(calls, 1);
     EXPECT_THAT(recv.data, ElementsAreArray(expected()));
+}
+
+TEST_F(CountExchangeTest, exchange_chosen_by_traits_survives_wrapping) {
+    auto       data   = send_data();
+    auto       counts = send_counts();
+    int        calls  = 0;
+    traits_buf recv{.data = {}, .counts = {}, .displs = {}, .calls = &calls};
+    v2::alltoallv(
+        data | views::with_counts(counts) | views::auto_displs,
+        recv | views::with_type(MPI_INT),
+        MPI_COMM_WORLD
+    );
+    EXPECT_EQ(calls, 1);
+    EXPECT_THAT(recv.data, ElementsAreArray(expected()));
+}
+
+TEST_F(CountExchangeTest, move_only_strategy_is_moved_in) {
+    auto             data   = send_data();
+    auto             counts = send_counts();
+    std::vector<int> recv;
+    int              calls = 0;
+    v2::alltoallv(
+        data | views::with_counts(counts) | views::auto_displs,
+        recv | views::auto_counts | views::with_count_exchange(move_only_exchange{&calls}) | views::auto_displs
+            | views::resize_v,
+        MPI_COMM_WORLD
+    );
+    EXPECT_EQ(calls, 1);
+    EXPECT_THAT(recv, ElementsAreArray(expected()));
+}
+
+TEST_F(CountExchangeTest, move_only_strategy_lvalue_is_borrowed) {
+    auto               data   = send_data();
+    auto               counts = send_counts();
+    std::vector<int>   recv;
+    int                calls = 0;
+    move_only_exchange exchange{&calls};
+    v2::alltoallv(
+        data | views::with_counts(counts) | views::auto_displs,
+        recv | views::auto_counts | views::with_count_exchange(exchange) | views::auto_displs | views::resize_v,
+        MPI_COMM_WORLD
+    );
+    EXPECT_EQ(calls, 1);
+    EXPECT_THAT(recv, ElementsAreArray(expected()));
 }

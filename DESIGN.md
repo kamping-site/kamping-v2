@@ -233,7 +233,8 @@ void allgather(SBuf&& sbuf, RBuf&& rbuf, Comm const& comm) {
 
 Add an operation tag to `kamping::v2::comm_op` (`kamping-v2/include/kamping/v2/comm_op.hpp`), a `default_infer()`
 overload for it, and an `infer()` overload that names the operation's buffers and calls `infer_traits` (see
-"Customizing infer()" below):
+"Customizing infer()" below). Both overloads go into `infer.hpp`, above `infer_traits`: its primary template calls
+`default_infer()` qualified, which only finds overloads declared before it.
 
 ```cpp
 namespace kamping::v2 {

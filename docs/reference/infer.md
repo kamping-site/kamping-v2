@@ -59,6 +59,9 @@ Specialize it for your own metadata: for buffer types you do not own, for a comb
 or, with a constrained partial specialization, for a family of buffers. Call `default_infer()` from a specialization to
 keep the default behavior.
 
+`infer()` is not an argument-dependent lookup customization point: overloads of `infer()` in your own namespace, as
+earlier versions documented, are no longer called. Move them into a specialization of `infer_traits`.
+
 ```{doxygenstruct} kamping::v2::infer_traits
 :members:
 ```

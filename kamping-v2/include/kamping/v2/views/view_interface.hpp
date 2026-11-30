@@ -229,12 +229,13 @@ public:
         derived_view().base().materialize();
     }
 
-    /// Forwards the count exchange chosen by a view further down (see `views::with_count_exchange`).
+    /// Forwards the count exchange chosen by the wrapped buffer, through its `count_exchange_traits` or its
+    /// `mpi_count_exchange()` member (see `views::with_count_exchange`).
     template <typename Self = Derived>
     decltype(auto) mpi_count_exchange()
-        requires kamping::v2::has_mpi_count_exchange<decltype(std::declval<Self&>().base())>
+        requires kamping::v2::chooses_count_exchange<decltype(std::declval<Self&>().base())>
     {
-        return derived_view().base().mpi_count_exchange();
+        return kamping::v2::detail::chosen_count_exchange(derived_view().base());
     }
 
     template <typename Self = Derived>
@@ -344,6 +345,8 @@ struct KAMPING_V2_EMPTY_BASES view_interface : public view_interface_base,
         }
     }
 };
+
+#undef KAMPING_V2_EMPTY_BASES
 
 // Propagate supports_matched_probe through kamping view layers one step at a time via base().
 // Using base() rather than underlying() ensures intermediate views (e.g. thrust_view

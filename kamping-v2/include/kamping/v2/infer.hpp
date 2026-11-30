@@ -94,14 +94,25 @@ void receive_counts(RBuf& rbuf, int comm_size, Fill&& fill) {
     rbuf.commit_counts();
 }
 
-/// Rejects a count exchange chosen by the send buffer of a variadic operation: only the receive buffer chooses, so it
-/// would be ignored.
+/// Rejects a count exchange chosen by the send buffer of a variadic operation (alltoallv, allgatherv, scatterv): only
+/// the receive buffer of alltoallv and allgatherv chooses, so it would be ignored.
 template <typename SBuf>
 constexpr void check_send_side_count_exchange() {
     static_assert(
         !kamping::v2::chooses_count_exchange<SBuf>,
-        "the send buffer chooses a count exchange, but only the receive buffer's choice is used; attach "
-        "views::with_count_exchange to the receive buffer instead"
+        "the send buffer chooses a count exchange, which would be ignored: only the receive buffer of alltoallv and "
+        "allgatherv chooses one (views::with_count_exchange)"
+    );
+}
+
+/// Rejects a count exchange chosen by the receive buffer of an operation that does not use count exchange strategies
+/// (gatherv: only root sizes its counts, so they are always gathered to root).
+template <typename RBuf>
+constexpr void check_no_count_exchange() {
+    static_assert(
+        !kamping::v2::chooses_count_exchange<RBuf>,
+        "this operation does not use count exchange strategies (gatherv always gathers the counts to root); remove "
+        "views::with_count_exchange from the receive buffer"
     );
 }
 
@@ -278,6 +289,7 @@ void default_infer(comm_op::gather, SBuf const& sbuf, RBuf& rbuf, int root, MPI_
 /// gatherv: gathers the send counts into the deferred counts of the receive buffer on root.
 template <mpi::experimental::send_buffer SBuf, mpi::experimental::recv_buffer_v RBuf>
 void default_infer(comm_op::gatherv, SBuf const& sbuf, RBuf& rbuf, int root, MPI_Comm comm) {
+    v2::detail::check_no_count_exchange<RBuf>();
     if constexpr (kamping::v2::deferred_recv_buf_v<RBuf>) {
         mpi::experimental::comm_view cv{comm};
         int                          my_count = static_cast<int>(mpi::experimental::count(sbuf));
@@ -306,6 +318,7 @@ void default_infer(comm_op::scatter, SBuf const& sbuf, RBuf& rbuf, int root, MPI
 /// deferred receive buffer. `sbuf` is non-const for the former; non-root ranks pass `null_buf_v`.
 template <mpi::experimental::send_buffer_v SBuf, mpi::experimental::recv_buffer RBuf>
 void default_infer(comm_op::scatterv, SBuf& sbuf, RBuf& rbuf, int root, MPI_Comm comm) {
+    v2::detail::check_send_side_count_exchange<SBuf>();
     if constexpr (kamping::v2::deferred_send_buf_v<SBuf>) {
         mpi::experimental::comm_view cv{comm};
         if (cv.rank() == root) {
@@ -352,6 +365,11 @@ void default_infer(comm_op::exscan, SBuf const& sbuf, RBuf& rbuf, MPI_Op, MPI_Co
 ///
 /// A specialization must be visible wherever the operation is called with these buffer types, so declare it next to
 /// the buffer type. It must be the same on all ranks taking part in the operation.
+///
+/// Overloads of infer() in your own namespace are not called: infer() is not an ADL customization point. Move such an
+/// overload into a specialization of `infer_traits`.
+// The primary template calls default_infer() qualified, which only finds overloads declared before it: a
+// default_infer() overload for a new operation belongs into this header, above this point.
 template <typename Op, typename... Bufs>
 struct infer_traits {
     /// Calls the default: `default_infer(Op{}, args...)`.

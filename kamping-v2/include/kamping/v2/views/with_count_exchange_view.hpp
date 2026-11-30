@@ -17,7 +17,8 @@ namespace kamping::v2 {
 /// @brief Variadic receive buffer with deferred counts that are exchanged with the strategy `Strategy` instead of the
 /// default `count_exchange::collective` (see count_exchange.hpp). Created by `views::with_count_exchange`.
 ///
-/// The view only names the strategy; `infer()` calls it, on all ranks, when the operation runs.
+/// The view only names the strategy; `infer()` calls it, on all ranks, when the operation runs. `Strategy` is the
+/// stored strategy, or a `std::reference_wrapper` to a move-only strategy the view borrows.
 template <typename Base, typename Strategy>
     requires kamping::v2::deferred_recv_buf_v<Base>
 class with_count_exchange_view : public view_interface<with_count_exchange_view<Base, Strategy>> {
@@ -35,31 +36,33 @@ public:
         return std::move(_base);
     }
 
-    /// Wraps `base` and stores a copy of `strategy`.
+    /// Wraps `base` and stores `strategy` (moved from an rvalue, copied from an lvalue).
     template <typename R, typename S>
     with_count_exchange_view(R&& base, S&& strategy)
         : _base(kamping::v2::all(std::forward<R>(base))),
           _strategy(std::forward<S>(strategy)) {}
 
     /// The chosen strategy; called by `infer()` through `count_exchange_of()`.
-    Strategy& mpi_count_exchange() noexcept {
+    std::unwrap_reference_t<Strategy>& mpi_count_exchange() noexcept {
         return _strategy;
     }
 };
 
 template <typename R, typename S>
-with_count_exchange_view(R&&, S&&) -> with_count_exchange_view<kamping::v2::all_t<R>, std::unwrap_ref_decay_t<S>>;
+with_count_exchange_view(R&&, S&&) -> with_count_exchange_view<kamping::v2::all_t<R>, std::remove_cvref_t<S>>;
 
 template <typename Base, typename Strategy>
 inline constexpr bool enable_borrowed_buffer<with_count_exchange_view<Base, Strategy>> = enable_borrowed_buffer<Base>;
 
 namespace detail {
 struct with_count_exchange_fn {
+    // An rvalue strategy is moved into the view, a copyable lvalue copied. A move-only lvalue bound by a partial
+    // application arrives as a std::reference_wrapper (see `adaptor`) and is borrowed.
     template <typename R, typename S>
     auto operator()(R&& r, S&& strategy) const {
-        return with_count_exchange_view<kamping::v2::all_t<R>, std::unwrap_ref_decay_t<S>>(
+        return with_count_exchange_view<kamping::v2::all_t<R>, std::remove_cvref_t<S>>(
             std::forward<R>(r),
-            std::unwrap_reference_t<std::remove_cvref_t<S>>(strategy)
+            std::forward<S>(strategy)
         );
     }
 };

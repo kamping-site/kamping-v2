@@ -57,29 +57,13 @@ struct collective {
 
 } // namespace count_exchange
 
-/// @brief Customization point to choose the count exchange of a buffer type you do not own.
-///
-/// Specialize it with a static member `count_exchange(T&)` returning the strategy. Takes precedence over a
-/// `mpi_count_exchange()` member.
-template <typename T>
-struct count_exchange_traits {};
-
-/// @brief `T` chooses a count exchange: through a `count_exchange_traits<T>` specialization or a `mpi_count_exchange()`
-/// member (also forwarded through views).
-template <typename T>
-concept chooses_count_exchange = requires(T& t) { count_exchange_traits<std::remove_cvref_t<T>>::count_exchange(t); }
-                                 || kamping::v2::has_mpi_count_exchange<T>;
-
 /// @brief Returns the count exchange strategy chosen by `buf`: `count_exchange_traits<T>::count_exchange(buf)` if
-/// specialized, else `buf.mpi_count_exchange()` (forwarded through views, see `views::with_count_exchange`), else
-/// `count_exchange::collective{}`.
+/// specialized, else `buf.mpi_count_exchange()`, else `count_exchange::collective{}`. Views forward both the traits
+/// and the member of the buffer they wrap (see `views::with_count_exchange`), so the choice survives wrapping.
 template <typename Buf>
 decltype(auto) count_exchange_of(Buf& buf) {
-    using traits = count_exchange_traits<std::remove_cvref_t<Buf>>;
-    if constexpr (requires { traits::count_exchange(buf); }) {
-        return traits::count_exchange(buf);
-    } else if constexpr (kamping::v2::has_mpi_count_exchange<Buf>) {
-        return buf.mpi_count_exchange();
+    if constexpr (kamping::v2::chooses_count_exchange<Buf>) {
+        return kamping::v2::detail::chosen_count_exchange(buf);
     } else {
         return count_exchange::collective{};
     }
