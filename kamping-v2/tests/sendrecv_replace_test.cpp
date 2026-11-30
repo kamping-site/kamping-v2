@@ -1,15 +1,19 @@
 // Copyright (c) 2026 Karlsruhe Institute of Technology
 // SPDX-License-Identifier: BSL-1.0
 
+#include <cstddef>
 #include <type_traits>
 #include <vector>
 
 #include <gtest/gtest.h>
 #include <mpi.h>
 
+#include "kamping/v2/comm_op.hpp"
+#include "kamping/v2/infer.hpp"
 #include "kamping/v2/p2p/sendrecv_replace.hpp"
 #include "kamping/v2/rank.hpp"
 #include "kamping/v2/views.hpp"
+#include "mpi/p2p/sendrecv.hpp"
 #include "mpi/p2p/sendrecv_replace.hpp"
 
 // ── PMPI intercept ────────────────────────────────────────────────────────────
@@ -32,6 +36,53 @@ int MPI_Sendrecv_replace(
     return PMPI_Sendrecv_replace(buf, count, datatype, dest, sendtag, source, recvtag, comm, status);
 }
 }
+
+// ── Deferred buffer with its own infer_traits ─────────────────────────────────
+
+namespace custom {
+/// A deferred buffer (it has set_recv_count), which the default infer() rejects for sendrecv_replace.
+struct same_size_buf {
+    std::vector<int> data;
+    int              infer_calls = 0;
+
+    void set_recv_count(std::ptrdiff_t n) {
+        data.resize(static_cast<std::size_t>(n));
+    }
+    std::ptrdiff_t mpi_count() const {
+        return static_cast<std::ptrdiff_t>(data.size());
+    }
+    int* mpi_ptr() {
+        return data.data();
+    }
+    MPI_Datatype mpi_type() const {
+        return MPI_INT;
+    }
+};
+} // namespace custom
+
+static_assert(kamping::v2::deferred_recv_buf<custom::same_size_buf>);
+
+/// Takes the place of the default for same_size_buf: exchanges the counts and checks that the incoming message has the
+/// same length, so it can be received in place.
+template <>
+struct kamping::v2::infer_traits<kamping::v2::comm_op::sendrecv_replace, custom::same_size_buf> {
+    static void infer(custom::same_size_buf& buf, int dest, int send_tag, int source, int recv_tag, MPI_Comm comm) {
+        ++buf.infer_calls;
+        int send_count = static_cast<int>(buf.data.size());
+        int recv_count = -1;
+        mpi::experimental::sendrecv(
+            kamping::v2::views::ref_single(send_count),
+            dest,
+            send_tag,
+            kamping::v2::views::ref_single(recv_count),
+            source,
+            recv_tag,
+            comm,
+            MPI_STATUS_IGNORE
+        );
+        EXPECT_EQ(recv_count, send_count);
+    }
+};
 
 // ── MPI functional tests ──────────────────────────────────────────────────────
 

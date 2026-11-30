@@ -8,6 +8,7 @@
 #include <exception>
 #include <optional>
 #include <span>
+#include <tuple>
 #include <type_traits>
 #include <utility>
 
@@ -30,14 +31,14 @@
 #include "mpi/sentinels.hpp"
 
 /// @file
-/// infer() transfers metadata from the sending to the receiving side before an MPI operation is issued. The overloads
-/// below size deferred receive buffers (see deferred_recv_buf / deferred_recv_buf_v) and are no-ops for all other
-/// buffers. There is one overload per operation, selected by an operation tag (comm_op::recv, comm_op::allgather, ...).
+/// infer() transfers metadata from the sending to the receiving side before an MPI operation is issued. Every
+/// `kamping::v2` wrapper calls `kamping::v2::infer(comm_op::<operation>{}, buffers..., arguments...)` first.
 ///
-/// infer() is not a customization point: the wrappers call it qualified, as `kamping::v2::infer(...)`. Buffers take
-/// part through members, which views forward: the deferred-buffer protocol (`set_recv_count()`, `set_comm_size()`,
-/// `commit_counts()`) and the choice of count exchange (`mpi_count_exchange()`, see count_exchange.hpp). A wrapper for
-/// a new operation calls infer() for an existing tag, or does its own metadata exchange.
+/// infer() selects `infer_traits<Op, Bufs...>` by the operation tag and the types of the operation's buffers. The
+/// primary template calls default_infer(), whose overloads below size deferred receive buffers (see deferred_recv_buf /
+/// deferred_recv_buf_v) and are no-ops for all other buffers. Specialize `infer_traits` to transfer your own metadata
+/// for any buffer types, including types you do not own, combinations of send and receive buffers, or families of
+/// buffers (with a constrained partial specialization); call default_infer() from it to keep the default behavior.
 
 namespace kamping::v2 {
 
@@ -111,7 +112,7 @@ void exchange_counts(Op op, SBuf const& sbuf, RBuf& rbuf, int comm_size, MPI_Com
 /// size a deferred receive buffer. Returns the matched `MPI_Message`, or the resolved `{source, tag}` after a plain
 /// probe, which the caller then receives.
 template <mpi::experimental::recv_buffer RBuf>
-auto infer(comm_op::recv, RBuf& rbuf, int source, int tag, MPI_Comm comm) {
+auto default_infer(comm_op::recv, RBuf& rbuf, int source, int tag, MPI_Comm comm) {
     if constexpr (kamping::v2::deferred_recv_buf<RBuf>) {
         if constexpr (!kamping::v2::supports_matched_probe<RBuf>) {
             // Matched recv is disabled for this buffer type (e.g. GPU buffers with
@@ -132,7 +133,7 @@ auto infer(comm_op::recv, RBuf& rbuf, int source, int tag, MPI_Comm comm) {
 
 /// mrecv / imrecv: the message has already been probed, so a deferred receive buffer is sized from the probed count.
 template <mpi::experimental::recv_buffer RBuf>
-void infer(comm_op::mrecv, RBuf& rbuf, v2::probe_result const& probe) {
+void default_infer(comm_op::mrecv, RBuf& rbuf, v2::probe_result const& probe) {
     if constexpr (kamping::v2::deferred_recv_buf<RBuf>) {
         v2::detail::size_from_probe(rbuf, probe);
     }
@@ -140,7 +141,7 @@ void infer(comm_op::mrecv, RBuf& rbuf, v2::probe_result const& probe) {
 
 /// bcast: broadcasts root's count to size a deferred buffer on the other ranks.
 template <mpi::experimental::send_recv_buffer SRBuf>
-auto infer(comm_op::bcast, SRBuf& srbuf, int root, MPI_Comm comm) {
+auto default_infer(comm_op::bcast, SRBuf& srbuf, int root, MPI_Comm comm) {
     if constexpr (kamping::v2::deferred_recv_buf<SRBuf>) {
         mpi::experimental::comm_view cv{comm};
         int send_count = cv.rank() == root ? static_cast<int>(mpi::experimental::count(srbuf)) : 0;
@@ -153,7 +154,7 @@ auto infer(comm_op::bcast, SRBuf& srbuf, int root, MPI_Comm comm) {
 
 /// allgather: sizes a deferred receive buffer to `comm_size * count(sbuf)`; not with `inplace`.
 template <mpi::experimental::send_buffer SBuf, mpi::experimental::recv_buffer RBuf>
-void infer(comm_op::allgather, SBuf const& sbuf, RBuf& rbuf, MPI_Comm comm) {
+void default_infer(comm_op::allgather, SBuf const& sbuf, RBuf& rbuf, MPI_Comm comm) {
     if constexpr (kamping::v2::deferred_recv_buf<RBuf>) {
         v2::detail::size_from_send_count(sbuf, rbuf, mpi::experimental::comm_view{comm}.size());
     }
@@ -162,7 +163,7 @@ void infer(comm_op::allgather, SBuf const& sbuf, RBuf& rbuf, MPI_Comm comm) {
 /// allgatherv: fills the deferred counts of the receive buffer with the send counts, by default with an allgather
 /// (see count_exchange.hpp).
 template <mpi::experimental::send_buffer SBuf, mpi::experimental::recv_buffer_v RBuf>
-void infer(comm_op::allgatherv, SBuf const& sbuf, RBuf& rbuf, MPI_Comm comm) {
+void default_infer(comm_op::allgatherv, SBuf const& sbuf, RBuf& rbuf, MPI_Comm comm) {
     if constexpr (kamping::v2::deferred_recv_buf_v<RBuf>) {
         v2::detail::exchange_counts(comm_op::allgatherv{}, sbuf, rbuf, mpi::experimental::comm_view{comm}.size(), comm);
     }
@@ -170,7 +171,7 @@ void infer(comm_op::allgatherv, SBuf const& sbuf, RBuf& rbuf, MPI_Comm comm) {
 
 /// alltoall: sizes a deferred receive buffer to `count(sbuf)`; not with `inplace`.
 template <mpi::experimental::send_buffer SBuf, mpi::experimental::recv_buffer RBuf>
-void infer(comm_op::alltoall, SBuf const& sbuf, RBuf& rbuf, MPI_Comm /* comm */) {
+void default_infer(comm_op::alltoall, SBuf const& sbuf, RBuf& rbuf, MPI_Comm /* comm */) {
     v2::detail::size_from_send_count(sbuf, rbuf, 1);
 }
 
@@ -178,7 +179,7 @@ void infer(comm_op::alltoall, SBuf const& sbuf, RBuf& rbuf, MPI_Comm /* comm */)
 /// then fills the deferred counts of the receive buffer with the send counts, by default with an alltoall (see
 /// count_exchange.hpp). `sbuf` is non-const for the former.
 template <mpi::experimental::send_buffer_v SBuf, mpi::experimental::recv_buffer_v RBuf>
-void infer(comm_op::alltoallv, SBuf& sbuf, RBuf& rbuf, MPI_Comm comm) {
+void default_infer(comm_op::alltoallv, SBuf& sbuf, RBuf& rbuf, MPI_Comm comm) {
     if constexpr (kamping::v2::deferred_send_buf_v<SBuf> || kamping::v2::deferred_recv_buf_v<RBuf>) {
         int comm_size = mpi::experimental::comm_view{comm}.size();
         if constexpr (kamping::v2::deferred_send_buf_v<SBuf>) {
@@ -192,7 +193,7 @@ void infer(comm_op::alltoallv, SBuf& sbuf, RBuf& rbuf, MPI_Comm comm) {
 
 /// sendrecv / isendrecv: exchanges the send counts to size a deferred receive buffer.
 template <mpi::experimental::send_buffer SBuf, mpi::experimental::recv_buffer RBuf>
-void infer(
+void default_infer(
     comm_op::sendrecv, SBuf const& sbuf, RBuf& rbuf, int dest, int send_tag, int source, int recv_tag, MPI_Comm comm
 ) {
     if constexpr (kamping::v2::deferred_recv_buf<RBuf>) {
@@ -215,9 +216,10 @@ void infer(
 /// sendrecv_replace: nothing to infer for a buffer of known size.
 ///
 /// A deferred buffer is rejected: `MPI_Sendrecv_replace` uses one count for both directions, so the buffer cannot be
-/// sized to the incoming message without changing what is sent.
+/// sized to the incoming message without changing what is sent. A buffer type that can handle this itself, e.g. by
+/// exchanging additional metadata, can specialize `infer_traits<comm_op::sendrecv_replace, T>`.
 template <mpi::experimental::send_recv_buffer SRBuf>
-void infer(
+void default_infer(
     comm_op::sendrecv_replace,
     SRBuf&,
     int /* dest */,
@@ -235,7 +237,7 @@ void infer(
 
 /// reduce: sizes a deferred receive buffer on root to `count(sbuf)`; not with `inplace`.
 template <mpi::experimental::send_buffer SBuf, mpi::experimental::recv_buffer RBuf>
-void infer(comm_op::reduce, SBuf const& sbuf, RBuf& rbuf, MPI_Op, int root, MPI_Comm comm) {
+void default_infer(comm_op::reduce, SBuf const& sbuf, RBuf& rbuf, MPI_Op, int root, MPI_Comm comm) {
     if constexpr (kamping::v2::deferred_recv_buf<RBuf>) {
         if (mpi::experimental::comm_view{comm}.rank() == root) {
             v2::detail::size_from_send_count(sbuf, rbuf, 1);
@@ -245,13 +247,13 @@ void infer(comm_op::reduce, SBuf const& sbuf, RBuf& rbuf, MPI_Op, int root, MPI_
 
 /// allreduce: sizes a deferred receive buffer to `count(sbuf)`; not with `inplace`.
 template <mpi::experimental::send_buffer SBuf, mpi::experimental::recv_buffer RBuf>
-void infer(comm_op::allreduce, SBuf const& sbuf, RBuf& rbuf, MPI_Op, MPI_Comm) {
+void default_infer(comm_op::allreduce, SBuf const& sbuf, RBuf& rbuf, MPI_Op, MPI_Comm) {
     v2::detail::size_from_send_count(sbuf, rbuf, 1);
 }
 
 /// gather: sizes a deferred receive buffer on root to `comm_size * count(sbuf)`; not with `inplace`.
 template <mpi::experimental::send_buffer SBuf, mpi::experimental::recv_buffer RBuf>
-void infer(comm_op::gather, SBuf const& sbuf, RBuf& rbuf, int root, MPI_Comm comm) {
+void default_infer(comm_op::gather, SBuf const& sbuf, RBuf& rbuf, int root, MPI_Comm comm) {
     if constexpr (kamping::v2::deferred_recv_buf<RBuf>) {
         mpi::experimental::comm_view cv{comm};
         if (cv.rank() == root) {
@@ -262,7 +264,7 @@ void infer(comm_op::gather, SBuf const& sbuf, RBuf& rbuf, int root, MPI_Comm com
 
 /// gatherv: gathers the send counts into the deferred counts of the receive buffer on root.
 template <mpi::experimental::send_buffer SBuf, mpi::experimental::recv_buffer_v RBuf>
-void infer(comm_op::gatherv, SBuf const& sbuf, RBuf& rbuf, int root, MPI_Comm comm) {
+void default_infer(comm_op::gatherv, SBuf const& sbuf, RBuf& rbuf, int root, MPI_Comm comm) {
     if constexpr (kamping::v2::deferred_recv_buf_v<RBuf>) {
         mpi::experimental::comm_view cv{comm};
         int                          my_count = static_cast<int>(mpi::experimental::count(sbuf));
@@ -278,7 +280,7 @@ void infer(comm_op::gatherv, SBuf const& sbuf, RBuf& rbuf, int root, MPI_Comm co
 
 /// scatter: broadcasts root's per-rank count to size a deferred receive buffer.
 template <mpi::experimental::send_buffer SBuf, mpi::experimental::recv_buffer RBuf>
-void infer(comm_op::scatter, SBuf const& sbuf, RBuf& rbuf, int root, MPI_Comm comm) {
+void default_infer(comm_op::scatter, SBuf const& sbuf, RBuf& rbuf, int root, MPI_Comm comm) {
     if constexpr (kamping::v2::deferred_recv_buf<RBuf>) {
         mpi::experimental::comm_view cv{comm};
         int                          per_rank_count = static_cast<int>(mpi::experimental::count(sbuf)) / cv.size();
@@ -290,7 +292,7 @@ void infer(comm_op::scatter, SBuf const& sbuf, RBuf& rbuf, int root, MPI_Comm co
 /// scatterv: tells a deferred send buffer on root the communicator size, then scatters root's send counts to size a
 /// deferred receive buffer. `sbuf` is non-const for the former; non-root ranks pass `null_buf_v`.
 template <mpi::experimental::send_buffer_v SBuf, mpi::experimental::recv_buffer RBuf>
-void infer(comm_op::scatterv, SBuf& sbuf, RBuf& rbuf, int root, MPI_Comm comm) {
+void default_infer(comm_op::scatterv, SBuf& sbuf, RBuf& rbuf, int root, MPI_Comm comm) {
     if constexpr (kamping::v2::deferred_send_buf_v<SBuf>) {
         mpi::experimental::comm_view cv{comm};
         if (cv.rank() == root) {
@@ -306,14 +308,62 @@ void infer(comm_op::scatterv, SBuf& sbuf, RBuf& rbuf, int root, MPI_Comm comm) {
 
 /// scan: sizes a deferred receive buffer to `count(sbuf)`; not with `inplace`.
 template <mpi::experimental::send_buffer SBuf, mpi::experimental::recv_buffer RBuf>
-void infer(comm_op::scan, SBuf const& sbuf, RBuf& rbuf, MPI_Op, MPI_Comm) {
+void default_infer(comm_op::scan, SBuf const& sbuf, RBuf& rbuf, MPI_Op, MPI_Comm) {
     v2::detail::size_from_send_count(sbuf, rbuf, 1);
 }
 
 /// exscan: sizes a deferred receive buffer to `count(sbuf)`; not with `inplace`.
 template <mpi::experimental::send_buffer SBuf, mpi::experimental::recv_buffer RBuf>
-void infer(comm_op::exscan, SBuf const& sbuf, RBuf& rbuf, MPI_Op, MPI_Comm) {
+void default_infer(comm_op::exscan, SBuf const& sbuf, RBuf& rbuf, MPI_Op, MPI_Comm) {
     v2::detail::size_from_send_count(sbuf, rbuf, 1);
+}
+
+// ---- Customization ---------------------------------------------------------
+
+/// @brief How infer() transfers metadata for operation `Op` with buffers of types `Bufs...` (cv-ref removed, in the
+/// order of the operation's arguments: e.g. send and receive buffer, or the single buffer of recv and bcast).
+///
+/// The primary template calls `default_infer(Op{}, args...)`. Specialize it, in `kamping::v2`, with a static member
+/// function `infer` taking the same arguments as the matching default_infer() overload without the tag, e.g.
+///
+/// @code
+/// template <typename SBuf, my::checked_buffer RBuf>
+/// struct kamping::v2::infer_traits<kamping::v2::comm_op::alltoallv, SBuf, RBuf> {
+///     static void infer(SBuf& sbuf, RBuf& rbuf, MPI_Comm comm) {
+///         my::exchange_checks(sbuf, rbuf, comm);                                           // own metadata
+///         kamping::v2::default_infer(kamping::v2::comm_op::alltoallv{}, sbuf, rbuf, comm); // then the default
+///     }
+/// };
+/// @endcode
+///
+/// A specialization must be visible wherever the operation is called with these buffer types, so declare it next to
+/// the buffer type. It must be the same on all ranks taking part in the operation.
+template <typename Op, typename... Bufs>
+struct infer_traits {
+    /// Calls the default: `default_infer(Op{}, args...)`.
+    template <typename... Args>
+    static decltype(auto) infer(Args&&... args) {
+        return kamping::v2::default_infer(Op{}, std::forward<Args>(args)...);
+    }
+};
+
+namespace detail {
+template <typename Op, typename ArgsTuple, std::size_t... I>
+auto select_infer_traits(std::index_sequence<I...>)
+    -> infer_traits<Op, std::remove_cvref_t<std::tuple_element_t<I, ArgsTuple>>...>;
+} // namespace detail
+
+/// @brief Transfers metadata before operation `Op`, by calling `infer_traits<Op, Bufs...>::infer(args...)`, where
+/// `Bufs...` are the types of the first `Op::buffer_count` arguments.
+///
+/// Called by every `kamping::v2` wrapper before its MPI call. Call it qualified when writing a wrapper of your own.
+template <typename Op, typename... Args>
+    requires(sizeof...(Args) >= Op::buffer_count)
+decltype(auto) infer(Op, Args&&... args) {
+    using traits = decltype(v2::detail::select_infer_traits<Op, std::tuple<Args...>>(
+        std::make_index_sequence<Op::buffer_count>{}
+    ));
+    return traits::infer(std::forward<Args>(args)...);
 }
 
 } // namespace kamping::v2

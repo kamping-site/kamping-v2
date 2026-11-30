@@ -73,4 +73,7 @@ arrives. Because it builds on the same buffer and deferred-buffer concepts, it w
 Your own buffer types take part in `infer()` through members: the deferred-buffer protocol (`set_recv_count()`, or
 `set_comm_size()` and `commit_counts()` for per-rank counts), and `mpi_count_exchange()` to choose how per-rank
 counts are exchanged. Views forward these members, so they keep working when your buffer is wrapped. To choose the
-count exchange for a single operation, use `views::with_count_exchange`. See {doc}`../reference/infer`.
+count exchange for a single operation, use `views::with_count_exchange`.
+
+To transfer metadata of your own, specialize `kamping::v2::infer_traits` for an operation and your buffer types; it
+can call `kamping::v2::default_infer()` to keep the default behavior. See {doc}`../reference/infer`.

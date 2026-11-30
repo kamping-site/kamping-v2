@@ -231,8 +231,8 @@ void allgather(SBuf&& sbuf, RBuf&& rbuf, Comm const& comm) {
 
 **File:** `kamping-v2/include/kamping/v2/infer.hpp`
 
-Add an operation tag to `kamping::v2::comm_op` (`kamping-v2/include/kamping/v2/comm_op.hpp`) and an
-`infer()` overload for it:
+Add an operation tag with its `buffer_count` to `kamping::v2::comm_op` (`kamping-v2/include/kamping/v2/comm_op.hpp`)
+and a `default_infer()` overload for it:
 
 ```cpp
 namespace kamping::v2 {
@@ -243,7 +243,7 @@ struct allgather {};
 
 // infer overload for allgather
 template <mpi::experimental::send_buffer SBuf, mpi::experimental::recv_buffer RBuf>
-void infer(comm_op::allgather, SBuf const& sbuf, RBuf& rbuf, MPI_Comm comm) {
+void default_infer(comm_op::allgather, SBuf const& sbuf, RBuf& rbuf, MPI_Comm comm) {
     // If recv is a deferred buffer (has set_recv_count), resize it
     if constexpr (kamping::v2::deferred_recv_buf<RBuf>) {
         int comm_size = mpi::experimental::comm_view{comm}.size();
@@ -592,12 +592,20 @@ The receive buffer chooses it: `count_exchange_traits<T>` → `t.mpi_count_excha
 a strategy with `views::with_count_exchange(s)`; the view only names it, `infer()` calls it. A strategy that does not
 support an operation is rejected at compile time (`count_exchange_for<S, Op, SBuf>`).
 
-### No Custom Infer Overloads
+### Customizing infer(): `infer_traits`
 
-`infer()` is called qualified and is not a customization point: an ADL overload for a buffer type would stop matching
-once the buffer is wrapped by another view, could pick up unrelated functions named `infer`, and would replace the
-whole operation. Buffers take part through members instead, which `view_interface` forwards: the deferred-buffer
-protocol, and `mpi_count_exchange()` (see Count Exchange Strategies above).
+`kamping::v2::infer(op, args...)` calls `infer_traits<Op, Bufs...>::infer(args...)`, where `Bufs...` are the
+cv-ref-removed types of the operation's first `Op::buffer_count` arguments. The primary template calls
+`default_infer(Op{}, args...)`, the default overloads in `infer.hpp`. Users specialize `infer_traits` in `kamping::v2`:
+
+- for any buffer types, including types they do not own, and for combinations of send and receive buffer;
+- for families of buffers, with a constrained partial specialization (more specialized than the primary template, so
+  it never competes with the default; overlapping user specializations are ambiguous);
+- to extend the default, by calling `kamping::v2::default_infer(...)` from the specialization.
+
+There are no ADL overloads of `infer()`: with them, the defaults competed with constrained user overloads in overload
+resolution (ambiguity), and lookup depended on associated namespaces. A specialization must be visible wherever the
+operation is called with its buffer types; declare it next to the buffer type.
 
 ---
 
