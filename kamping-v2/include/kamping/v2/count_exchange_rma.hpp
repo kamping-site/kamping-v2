@@ -8,7 +8,6 @@
 #include <cstddef>
 #include <span>
 #include <type_traits>
-#include <vector>
 
 #include <mpi.h>
 
@@ -17,6 +16,7 @@
 #include "kamping/v2/error.hpp"
 #include "kamping/v2/handle.hpp"
 #include "kamping/v2/info.hpp"
+#include "kamping/v2/kassert.hpp"
 #include "kamping/v2/win.hpp"
 #include "mpi/buffer.hpp"
 #include "mpi/collectives/barrier.hpp"
@@ -56,7 +56,6 @@ public:
         mpi::experimental::comm_view cv{comm};
         _rank = cv.rank();
         _size = static_cast<std::size_t>(cv.size());
-        _send.resize(_size);
 
         // Optimization hints; implementations may ignore any of them.
         kamping::v2::info info;
@@ -100,17 +99,21 @@ public:
     /// Collective: writes `send_counts[i]` into slot `rank` of process `i` (for non-zero counts) and returns the
     /// counts written into this process's slots in `recv_counts`.
     void exchange(std::span<int const> send_counts, std::span<int> recv_counts, MPI_Comm comm) {
-        // The origin buffer of a put must stay valid until the epoch ends, so the counts are staged in _send.
-        std::ranges::copy(send_counts, _send.begin());
+        KAMPING_V2_ASSERT(
+            send_counts.size() == _size && recv_counts.size() == _size,
+            "send and receive counts must have one entry per process"
+        );
+        // The puts read directly from send_counts: an origin buffer must stay unchanged until its put completes, which
+        // happens at the closing fence or MPI_Win_flush_all, both inside this call.
         if constexpr (std::is_same_v<Sync, rma_sync::fence_t>) {
             std::ranges::fill(_slots, 0);
             _win.fence(kamping::v2::win_assert::noprecede);
-            put_nonzero(0);
+            put_nonzero(send_counts, 0);
             _win.fence(kamping::v2::win_assert::nostore | kamping::v2::win_assert::nosucceed);
             std::ranges::copy(_slots, recv_counts.begin());
         } else {
             std::size_t const offset = _next * _size;
-            put_nonzero(offset);
+            put_nonzero(send_counts, offset);
             int err = MPI_Win_flush_all(kamping::v2::handle(_win));
             if (err != MPI_SUCCESS) {
                 throw kamping::v2::mpi_error(err);
@@ -136,13 +139,13 @@ public:
 private:
     static constexpr std::size_t num_buffers = std::is_same_v<Sync, rma_sync::lock_all_t> ? 2 : 1;
 
-    void put_nonzero(std::size_t offset) {
+    void put_nonzero(std::span<int const> send_counts, std::size_t offset) {
         for (std::size_t dest = 0; dest < _size; ++dest) {
-            if (_send[dest] == 0) {
+            if (send_counts[dest] == 0) {
                 continue;
             }
             int err = MPI_Put(
-                &_send[dest],
+                &send_counts[dest],
                 1,
                 MPI_INT,
                 static_cast<int>(dest),
@@ -159,7 +162,6 @@ private:
 
     kamping::v2::win _win;
     std::span<int>   _slots;
-    std::vector<int> _send;
     std::size_t      _size = 0;
     int              _rank = 0;
     std::size_t      _next = 0;
