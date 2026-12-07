@@ -18,6 +18,7 @@ authors:
     given-names: Daniel
     affiliation: Karlsruhe Institute of Technology
 version: 0.1.0
+doi: "10.5281/zenodo.24921698"
 date-released: 2026-12-07
 license: BSL-1.0
 repository-code: "https://github.com/kamping-site/kamping-v2"

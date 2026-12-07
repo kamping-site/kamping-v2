@@ -11,6 +11,7 @@
 <p align="center">
   <a href="https://kamping-site.github.io/kamping-v2/"><img src="https://img.shields.io/badge/docs-online-009682" alt="Documentation"></a>
   <img src="https://img.shields.io/github/license/kamping-site/kamping-v2" alt="License">
+  <a href="https://doi.org/10.5281/zenodo.24921698"><img src="https://zenodo.org/badge/DOI/10.5281/zenodo.24921698.svg" alt="DOI"></a>
 </p>
 
 ---
