@@ -1,0 +1,43 @@
+cff-version: 1.2.0
+message: "If you use KaMPIng-v2 in an academic context, please cite our EuroMPI 2026 paper."
+title: "KaMPIng-v2: Concept-based C++20 MPI bindings"
+abstract: >-
+  KaMPIng-v2 is a header-only C++20 library for writing MPI programs in C++. Standard containers can be passed
+  directly to MPI operations; further information an operation needs is attached by composing view adaptors in the
+  style of std::ranges. It is built on mpi-core, a thin interface that follows the MPI standard closely and describes
+  buffers and MPI objects as C++20 concepts.
+type: software
+authors:
+  - family-names: Uhl
+    given-names: Tim Niklas
+    affiliation: Karlsruhe Institute of Technology
+  - family-names: Schimek
+    given-names: Matthias
+    affiliation: Karlsruhe Institute of Technology
+  - family-names: Brommer
+    given-names: Daniel
+    affiliation: Karlsruhe Institute of Technology
+version: 0.1.0
+date-released: 2026-12-07
+license: BSL-1.0
+repository-code: "https://github.com/kamping-site/kamping-v2"
+url: "https://kamping-site.github.io/kamping-v2/"
+keywords:
+  - MPI
+  - C++
+  - high performance computing
+preferred-citation:
+  type: conference-paper
+  title: "Concepts in Practice: C++ MPI Bindings for the HPC Ecosystem — From a Standardizable Core to a Composable Interface"
+  authors:
+    - family-names: Uhl
+      given-names: Tim Niklas
+    - family-names: Schimek
+      given-names: Matthias
+    - family-names: Brommer
+      given-names: Daniel
+  collection-title: "Recent Advances in the Message Passing Interface (EuroMPI 2026)"
+  publisher:
+    name: Springer
+  doi: "10.1007/978-3-032-40777-1_2"
+  year: 2026
