@@ -9,6 +9,7 @@
 
 #include "kamping/v2/handle.hpp"
 #include "kamping/v2/infer.hpp"
+#include "kamping/v2/instrumentation.hpp"
 #include "kamping/v2/p2p/constants.hpp"
 #include "mpi/handle.hpp"
 #include "mpi/p2p/sendrecv_replace.hpp"
@@ -40,6 +41,7 @@ auto sendrecv_replace(
     Comm const& comm,
     Status&&    status = MPI_STATUS_IGNORE
 ) -> SRBuf {
+    KAMPING_V2_REGION("kamping.sendrecv_replace");
     kamping::v2::infer(
         comm_op::sendrecv_replace{},
         send_recv_buf,

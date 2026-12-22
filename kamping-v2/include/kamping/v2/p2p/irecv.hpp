@@ -9,6 +9,7 @@
 
 #include "kamping/v2/handle.hpp"
 #include "kamping/v2/infer.hpp"
+#include "kamping/v2/instrumentation.hpp"
 #include "kamping/v2/iresult.hpp"
 #include "kamping/v2/p2p/recv.hpp"
 #include "mpi/handle.hpp"
@@ -37,6 +38,7 @@ template <
     mpi::experimental::tag                                        Tag,
     mpi::experimental::convertible_to_mpi_handle<MPI_Comm>        Comm>
 auto irecv(Request&& request, RBuf&& rbuf, Source source, Tag tag, Comm const& comm) -> RBuf {
+    KAMPING_V2_REGION("kamping.irecv");
     detail::infer_and_recv(
         rbuf,
         mpi::experimental::to_rank(source),

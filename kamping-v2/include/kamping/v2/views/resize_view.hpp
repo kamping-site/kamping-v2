@@ -7,6 +7,7 @@
 #include <optional>
 #include <utility>
 
+#include "kamping/v2/instrumentation.hpp"
 #include "kamping/v2/kassert.hpp"
 #include "kamping/v2/views/adaptor.hpp"
 #include "kamping/v2/views/all.hpp"
@@ -63,6 +64,7 @@ public:
     /// before the MPI call.
     void materialize() {
         if (_needs_resize) {
+            KAMPING_V2_REGION("kamping.resize");
             KAMPING_V2_ASSERT(_recv_count.has_value());
             kamping::v2::resize_for_receive(_base, *_recv_count);
             _needs_resize = false;

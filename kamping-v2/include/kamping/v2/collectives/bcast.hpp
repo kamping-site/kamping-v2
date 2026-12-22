@@ -8,6 +8,7 @@
 #include <mpi.h>
 
 #include "kamping/v2/infer.hpp"
+#include "kamping/v2/instrumentation.hpp"
 #include "mpi/collectives/bcast.hpp"
 #include "mpi/handle.hpp"
 
@@ -23,6 +24,7 @@ template <
     mpi::experimental::rank                                Root,
     mpi::experimental::convertible_to_mpi_handle<MPI_Comm> Comm>
 auto bcast(SRBuf&& send_recv_buf, Root root, Comm const& comm) -> SRBuf {
+    KAMPING_V2_REGION("kamping.bcast");
     kamping::v2::infer(
         comm_op::bcast{},
         send_recv_buf,

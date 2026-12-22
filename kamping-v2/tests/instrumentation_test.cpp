@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: BSL-1.0
 
 #include <cstddef>
+#include <functional>
 #include <numeric>
 #include <span>
 #include <stdexcept>
@@ -12,8 +13,9 @@
 #include <gtest/gtest.h>
 #include <mpi.h>
 
-#include "kamping/v2/collectives/alltoallv.hpp"
+#include "kamping/v2/collectives.hpp"
 #include "kamping/v2/instrumentation.hpp"
+#include "kamping/v2/p2p.hpp"
 #include "kamping/v2/views.hpp"
 #include "kamping/v2/views/auto_recv_v.hpp"
 
@@ -42,6 +44,18 @@ struct throwing_exchange {
 /// Every rank sends one element, its rank, to every rank.
 class InstrumentationTest : public Test {
 protected:
+    /// The names of the regions begun since the last call, in order.
+    static std::vector<std::string> begun() {
+        std::vector<std::string> names;
+        for (auto const& event: events) {
+            if (event.front() == '+') {
+                names.push_back(event.substr(1));
+            }
+        }
+        events.clear();
+        return names;
+    }
+
     void SetUp() override {
         MPI_Comm_rank(MPI_COMM_WORLD, &rank);
         MPI_Comm_size(MPI_COMM_WORLD, &size);
@@ -146,4 +160,91 @@ TEST_F(InstrumentationTest, hooks_changed_inside_a_region) {
         v2::instrumentation::active_hooks = {record_begin, record_end};
     }
     EXPECT_THAT(events, ElementsAre("+removed inside", "-removed inside"));
+}
+
+TEST_F(InstrumentationTest, collectives_report_one_region_each) {
+    std::vector<int> const one{rank};
+    std::vector<int>       out;
+    auto const             plain = [](std::string const& op) {
+        return ElementsAre("kamping." + op, "kamping.infer");
+    };
+    auto const sized = [](std::string const& op) {
+        return ElementsAre("kamping." + op, "kamping.infer", "kamping.resize");
+    };
+    // Rooted at 0: only the root resizes.
+    bool const root = rank == 0;
+
+    v2::allgather(one, out | views::resize, MPI_COMM_WORLD);
+    EXPECT_THAT(begun(), sized("allgather"));
+    v2::alltoall(data, out | views::resize, MPI_COMM_WORLD);
+    EXPECT_THAT(begun(), sized("alltoall"));
+    v2::allreduce(one, out | views::resize, MPI_COMM_WORLD);
+    EXPECT_THAT(begun(), sized("allreduce"));
+    v2::scan(one, out | views::resize, MPI_COMM_WORLD);
+    EXPECT_THAT(begun(), sized("scan"));
+    v2::exscan(one, out | views::resize, MPI_COMM_WORLD);
+    EXPECT_THAT(begun(), sized("exscan"));
+    v2::bcast(std::vector<int>{0}, MPI_COMM_WORLD);
+    EXPECT_THAT(begun(), plain("bcast"));
+
+    std::vector<int> at_root;
+    v2::reduce(one, at_root | views::resize, std::plus<>{}, 0, MPI_COMM_WORLD);
+    EXPECT_THAT(begun(), root ? Matcher<std::vector<std::string>>(sized("reduce")) : plain("reduce"));
+    v2::gather(one, at_root | views::resize, 0, MPI_COMM_WORLD);
+    EXPECT_THAT(begun(), root ? Matcher<std::vector<std::string>>(sized("gather")) : plain("gather"));
+
+    v2::allgatherv(one, out | views::auto_counts() | views::auto_displs() | views::resize_v, MPI_COMM_WORLD);
+    EXPECT_THAT(
+        begun(),
+        ElementsAre("kamping.allgatherv", "kamping.infer", "kamping.count_exchange", "kamping.displs", "kamping.resize")
+    );
+    v2::gatherv(one, out | views::with_counts(counts) | views::with_displs(displs), 0, MPI_COMM_WORLD);
+    EXPECT_THAT(begun(), plain("gatherv"));
+    v2::scatterv(send_buf(), std::vector<int>(1), 0, MPI_COMM_WORLD);
+    EXPECT_THAT(begun(), plain("scatterv"));
+    v2::scatter(data, std::vector<int>(1), 0, MPI_COMM_WORLD);
+    EXPECT_THAT(begun(), plain("scatter"));
+}
+
+TEST_F(InstrumentationTest, point_to_point_reports_one_region_per_call) {
+    std::vector<int> const one{rank};
+    int const              next = (rank + 1) % size;
+    int const              prev = (rank + size - 1) % size;
+    std::vector<int>       in;
+
+    // Each call goes through an overload that forwards to another one, which must not report a second region.
+    auto pending = v2::isend(one, next, MPI_COMM_WORLD);
+    EXPECT_THAT(begun(), ElementsAre("kamping.isend"));
+    v2::recv(in | views::resize, prev, MPI_COMM_WORLD);
+    EXPECT_THAT(begun(), ElementsAre("kamping.recv", "kamping.infer", "kamping.probe", "kamping.resize"));
+    pending.wait();
+    EXPECT_THAT(in, ElementsAre(prev));
+
+    auto receiving = v2::irecv(std::vector<int>(1), prev, MPI_COMM_WORLD);
+    EXPECT_THAT(begun(), ElementsAre("kamping.irecv", "kamping.infer"));
+    v2::send(one, next, MPI_COMM_WORLD);
+    EXPECT_THAT(begun(), ElementsAre("kamping.send"));
+    receiving.wait();
+
+    pending = v2::isend(one, next, MPI_COMM_WORLD);
+    events.clear();
+    v2::mrecv(in | views::resize, v2::mprobe(prev, MPI_COMM_WORLD));
+    EXPECT_THAT(begun(), ElementsAre("kamping.mrecv", "kamping.infer", "kamping.resize"));
+    pending.wait();
+
+    pending = v2::isend(one, next, MPI_COMM_WORLD);
+    events.clear();
+    auto matched = v2::imrecv(std::vector<int>(1), v2::mprobe(prev, MPI_COMM_WORLD));
+    EXPECT_THAT(begun(), ElementsAre("kamping.imrecv", "kamping.infer"));
+    matched.wait();
+    pending.wait();
+
+    v2::sendrecv(one, next, in | views::resize, prev, MPI_COMM_WORLD);
+    EXPECT_THAT(begun(), ElementsAre("kamping.sendrecv", "kamping.infer", "kamping.resize"));
+    v2::sendrecv_replace(std::vector<int>{rank}, next, prev, MPI_COMM_WORLD);
+    EXPECT_THAT(begun(), ElementsAre("kamping.sendrecv_replace", "kamping.infer"));
+#if MPI_VERSION >= 4
+    v2::isendrecv(one, next, std::vector<int>(1), prev, MPI_COMM_WORLD).wait();
+    EXPECT_THAT(begun(), ElementsAre("kamping.isendrecv", "kamping.infer"));
+#endif
 }

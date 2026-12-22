@@ -6,11 +6,20 @@
 /// @file
 /// Named regions around the stages of an operation, for profiling tools.
 ///
-/// KaMPIng-v2 marks regions such as `kamping.alltoallv` and `kamping.infer` and reports them to the functions in
-/// `kamping::v2::instrumentation::active_hooks`. It does not depend on a tool: install the functions of the one you
-/// use, e.g. for Caliper
+/// KaMPIng-v2 reports its regions to the functions in `kamping::v2::instrumentation::active_hooks`. It does not depend
+/// on a tool: install the functions of the one you use, e.g. for Caliper
 ///
 ///     kamping::v2::instrumentation::active_hooks = {cali_begin_region, cali_end_region};
+///
+/// The regions are:
+/// - `kamping.<operation>`: a whole operation, e.g. `kamping.alltoallv`. For a non-blocking one (`kamping.isend`),
+///   this is the call that starts it, not its completion. Wrappers that only issue one MPI call without a buffer
+///   (barriers, probes, waiting) have no region.
+/// - `kamping.infer`: the transfer of metadata before the operation (see infer.hpp), and inside it
+///   `kamping.probe` (probing for a message to size the receive buffer) and `kamping.count_exchange` (the count
+///   exchange strategy of alltoallv and allgatherv).
+/// - `kamping.displs` and `kamping.resize`: computing displacements and resizing a receive buffer. Both happen on first
+///   access, usually while the arguments of the MPI call are evaluated.
 ///
 /// Disabled by default. Unless `KAMPING_V2_ENABLE_INSTRUMENTATION` is defined (by the CMake option of the same name),
 /// the regions compile to nothing and `active_hooks` does not exist, so installing hooks that would never be called
