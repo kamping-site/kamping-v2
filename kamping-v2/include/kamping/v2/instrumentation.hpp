@@ -23,6 +23,8 @@
 ///   while the arguments of the MPI call are evaluated. If the counts are exchanged, that already reads the send
 ///   counts, so `kamping.flatten` is then inside `kamping.count_exchange`.
 ///
+/// Libraries built on KaMPIng-v2 can report regions of their own with `KAMPING_V2_REGION`, as dstl does (`dstl.*`).
+///
 /// Disabled by default. Unless `KAMPING_V2_ENABLE_INSTRUMENTATION` is defined (by the CMake option of the same name),
 /// the regions compile to nothing and `active_hooks` does not exist, so installing hooks that would never be called
 /// is a compile error. All translation units of a program must agree on the setting.
@@ -36,8 +38,8 @@ using hook = void (*)(char const* name);
 
 /// The functions called when a region begins and ends. A null pointer is not called.
 ///
-/// Regions of one thread are properly nested, also when an operation throws. The names are string literals. The
-/// functions may be called from several threads at once; `end` must not throw.
+/// Regions of one thread are properly nested, also when an operation throws. The names have static storage duration.
+/// The functions may be called from several threads at once; `end` must not throw.
 struct hooks {
     hook begin = nullptr; ///< Called when a region begins.
     hook end   = nullptr; ///< Called when a region ends.
@@ -84,10 +86,14 @@ public:
 
 } // namespace kamping::v2::instrumentation
 
-    /// Marks the rest of the enclosing scope as the region `name` (a string literal). At most one per scope.
-    #define KAMPING_V2_REGION(name)                                      \
-        ::kamping::v2::instrumentation::region const kamping_v2_region { \
-            name                                                         \
+    // The line number makes the variable unique, so that nested regions in one function do not shadow each other.
+    #define KAMPING_V2_REGION_CONCAT_IMPL(a, b) a##b
+    #define KAMPING_V2_REGION_CONCAT(a, b)      KAMPING_V2_REGION_CONCAT_IMPL(a, b)
+
+    /// Marks the rest of the enclosing scope as the region `name`, a string with static storage duration.
+    #define KAMPING_V2_REGION(name)                                                                           \
+        ::kamping::v2::instrumentation::region const KAMPING_V2_REGION_CONCAT(kamping_v2_region_, __LINE__) { \
+            name                                                                                              \
         }
 #else
     #define KAMPING_V2_REGION(name) static_cast<void>(0)

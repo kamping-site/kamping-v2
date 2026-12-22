@@ -10,6 +10,14 @@ add_executable(test_dstl_grid_alltoallv grid_alltoallv_test.cpp)
 target_link_libraries(test_dstl_grid_alltoallv PRIVATE dstl::dstl kamping_v2_warnings KaTestrophe::main_thread_multiple)
 katestrophe_add_mpi_test(test_dstl_grid_alltoallv CORES 1 2 4 8)
 
+# Always built with the instrumentation, whatever the option is set to.
+add_executable(test_dstl_grid_alltoallv_instrumentation grid_alltoallv_instrumentation_test.cpp)
+target_link_libraries(
+    test_dstl_grid_alltoallv_instrumentation PRIVATE dstl::dstl kamping_v2_warnings KaTestrophe::main_thread_multiple
+)
+target_compile_definitions(test_dstl_grid_alltoallv_instrumentation PRIVATE KAMPING_V2_ENABLE_INSTRUMENTATION)
+katestrophe_add_mpi_test(test_dstl_grid_alltoallv_instrumentation CORES 1 2 4)
+
 # The flat tests exercise the funneled / thread_multiple policies, which need MPI_THREAD_MULTIPLE, so they link
 # KaTestrophe::main_thread_multiple instead of KaTestrophe::main. thread_multiple_comm only exists with OpenMP.
 if (KAMPING_V2_ENABLE_OPENMP)
