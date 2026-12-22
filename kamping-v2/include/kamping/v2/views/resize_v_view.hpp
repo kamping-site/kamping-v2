@@ -7,6 +7,7 @@
 #include <ranges>
 #include <utility>
 
+#include "kamping/v2/instrumentation.hpp"
 #include "kamping/v2/views/adaptor.hpp"
 #include "kamping/v2/views/all.hpp"
 #include "kamping/v2/views/concepts.hpp"
@@ -75,7 +76,11 @@ public:
                 total = std::max(total, static_cast<std::ptrdiff_t>(displs_ptr[i] + counts_ptr[i]));
             }
         }
-        kamping::v2::resize_for_receive(_base, total);
+        {
+            // Covers the resize step on every call, also if the buffer already has the right size.
+            KAMPING_V2_REGION("kamping.resize");
+            kamping::v2::resize_for_receive(_base, total);
+        }
         kamping::v2::materialize(_base);
     }
 

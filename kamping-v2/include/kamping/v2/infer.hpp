@@ -15,6 +15,7 @@
 
 #include "kamping/v2/comm_op.hpp"
 #include "kamping/v2/count_exchange.hpp"
+#include "kamping/v2/instrumentation.hpp"
 #include "kamping/v2/p2p/probe.hpp"
 #include "kamping/v2/status.hpp"
 #include "kamping/v2/views/concepts.hpp"
@@ -124,7 +125,10 @@ void exchange_counts(Op op, SBuf const& sbuf, RBuf& rbuf, int comm_size, MPI_Com
         kamping::v2::count_exchange_for<std::remove_reference_t<decltype(exchange)>, Op, SBuf>,
         "the count exchange chosen by the receive buffer (views::with_count_exchange) does not support this operation"
     );
-    receive_counts(rbuf, comm_size, [&](std::span<int> recv_counts) { exchange(op, sbuf, recv_counts, comm); });
+    receive_counts(rbuf, comm_size, [&](std::span<int> recv_counts) {
+        KAMPING_V2_REGION("kamping.count_exchange");
+        exchange(op, sbuf, recv_counts, comm);
+    });
 }
 } // namespace detail
 
@@ -435,6 +439,7 @@ decltype(auto) infer(comm_op::alltoall, SBuf& sbuf, RBuf& rbuf, MPI_Comm comm) {
 /// @brief alltoallv: see the overload for recv.
 template <typename SBuf, typename RBuf>
 decltype(auto) infer(comm_op::alltoallv, SBuf& sbuf, RBuf& rbuf, MPI_Comm comm) {
+    KAMPING_V2_REGION("kamping.infer");
     return infer_traits<comm_op::alltoallv, std::remove_cvref_t<SBuf>, std::remove_cvref_t<RBuf>>::infer(
         sbuf,
         rbuf,

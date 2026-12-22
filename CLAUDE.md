@@ -29,6 +29,7 @@ Key CMake options (all defined in `cmake/kamping-v2-setup.cmake`):
 - `KAMPING_V2_INSTALL` — generate install rules (default ON when top-level)
 - `KAMPING_V2_ENABLE_CEREAL` / `_KOKKOS` / `_KOKKOS_COMM` / `_THRUST` / `_SYCL` — ecosystem adapters (default OFF)
 - `KAMPING_V2_ENABLE_REFLECTION` — Boost.PFR struct reflection for `as_struct` (default ON)
+- `KAMPING_V2_ENABLE_INSTRUMENTATION` — regions reported to tool hooks, `kamping/v2/instrumentation.hpp` (default OFF)
 
 ### CMake structure
 

@@ -1,0 +1,80 @@
+// Copyright (c) 2026 Karlsruhe Institute of Technology
+// SPDX-License-Identifier: BSL-1.0
+
+#pragma once
+
+/// @file
+/// Named regions around the stages of an operation, for profiling tools.
+///
+/// KaMPIng-v2 marks regions such as `kamping.alltoallv` and `kamping.infer` and reports them to the functions in
+/// `kamping::v2::instrumentation::active_hooks`. It does not depend on a tool: install the functions of the one you
+/// use, e.g. for Caliper
+///
+///     kamping::v2::instrumentation::active_hooks = {cali_begin_region, cali_end_region};
+///
+/// Disabled by default. Unless `KAMPING_V2_ENABLE_INSTRUMENTATION` is defined (by the CMake option of the same name),
+/// the regions compile to nothing and `active_hooks` does not exist, so installing hooks that would never be called
+/// is a compile error. All translation units of a program must agree on the setting.
+
+#ifdef KAMPING_V2_ENABLE_INSTRUMENTATION
+
+    // One set of hooks per program, also if shared libraries are built with hidden visibility.
+    #if defined(__GNUC__) || defined(__clang__)
+        #define KAMPING_V2_INSTRUMENTATION_EXPORT __attribute__((visibility("default")))
+    #else
+        #define KAMPING_V2_INSTRUMENTATION_EXPORT
+    #endif
+
+namespace kamping::v2::instrumentation {
+
+/// The functions called when a region begins and ends. A null pointer is not called.
+///
+/// Regions of one thread are properly nested, also when an operation throws. The names are string literals. The
+/// functions may be called from several threads at once; `end` must not throw.
+struct hooks {
+    void (*begin)(char const* name) = nullptr; ///< Called when a region begins.
+    void (*end)(char const* name)   = nullptr; ///< Called when a region ends.
+};
+
+/// The hooks in use; none by default. Assign `{}` to remove them. Must not be changed while another thread is inside a
+/// KaMPIng-v2 call.
+KAMPING_V2_INSTRUMENTATION_EXPORT inline constinit hooks active_hooks{};
+
+/// Reports a region to the active hooks from construction to destruction. Use `KAMPING_V2_REGION` instead, which
+/// compiles to nothing if the instrumentation is disabled.
+class region {
+    char const* _name;
+    // Kept from the beginning of the region, so that a region is ended by the hooks that began it.
+    void (*_end)(char const*);
+
+public:
+    /// Begins the region `name`, which must outlive it.
+    explicit region(char const* name) : _name(name), _end(active_hooks.end) {
+        if (active_hooks.begin != nullptr) {
+            active_hooks.begin(name);
+        }
+    }
+
+    /// Ends the region.
+    ~region() {
+        if (_end != nullptr) {
+            _end(_name);
+        }
+    }
+
+    region(region const&)            = delete;
+    region& operator=(region const&) = delete;
+};
+
+} // namespace kamping::v2::instrumentation
+
+    #undef KAMPING_V2_INSTRUMENTATION_EXPORT
+
+    /// Marks the rest of the enclosing scope as the region `name` (a string literal). At most one per scope.
+    #define KAMPING_V2_REGION(name)                                      \
+        ::kamping::v2::instrumentation::region const kamping_v2_region { \
+            name                                                         \
+        }
+#else
+    #define KAMPING_V2_REGION(name) static_cast<void>(0)
+#endif

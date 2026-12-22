@@ -49,6 +49,7 @@ target_sources(
               include/kamping/v2/handle.hpp
               include/kamping/v2/infer.hpp
               include/kamping/v2/info.hpp
+              include/kamping/v2/instrumentation.hpp
               include/kamping/v2/iresult.hpp
               include/kamping/v2/ops.hpp
               include/kamping/v2/p2p.hpp
@@ -107,6 +108,9 @@ target_link_libraries(kamping_v2 INTERFACE mpi::core)
 if (KAMPING_V2_ENABLE_REFLECTION)
     target_link_libraries(kamping_v2 INTERFACE Boost::pfr)
     target_compile_definitions(kamping_v2 INTERFACE KAMPING_V2_ENABLE_REFLECTION)
+endif ()
+if (KAMPING_V2_ENABLE_INSTRUMENTATION)
+    target_compile_definitions(kamping_v2 INTERFACE KAMPING_V2_ENABLE_INSTRUMENTATION)
 endif ()
 
 if (KAMPING_V2_INSTALL)
