@@ -50,6 +50,7 @@ guide/objects
 guide/datatypes
 guide/conventions
 guide/ecosystem
+guide/profiling
 ```
 
 ```{toctree}

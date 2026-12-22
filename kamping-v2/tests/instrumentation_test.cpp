@@ -117,6 +117,56 @@ TEST_F(InstrumentationTest, alltoallv_with_known_counts_reports_only_the_stages_
     EXPECT_THAT(events, ElementsAre("+kamping.alltoallv", "+kamping.infer", "-kamping.infer", "-kamping.alltoallv"));
 }
 
+TEST_F(InstrumentationTest, flatten_is_reported_where_the_send_buffer_is_first_read) {
+    std::vector<std::vector<int>> const nested(data.size(), std::vector<int>{rank});
+
+    // Known receive counts: flattened for the MPI call.
+    std::vector<int> received(data.size());
+    v2::alltoallv(
+        nested | views::flatten_v(),
+        received | views::with_counts(counts) | views::with_displs(displs),
+        MPI_COMM_WORLD
+    );
+    EXPECT_EQ(received, expected);
+    EXPECT_THAT(
+        events,
+        ElementsAre(
+            "+kamping.alltoallv",
+            "+kamping.infer",
+            "-kamping.infer",
+            "+kamping.flatten",
+            "-kamping.flatten",
+            "-kamping.alltoallv"
+        )
+    );
+    events.clear();
+
+    // Deferred receive counts: flattened when the count exchange reads the send counts.
+    v2::alltoallv(
+        nested | views::flatten_v(),
+        received | views::auto_counts() | views::auto_displs() | views::resize_v,
+        MPI_COMM_WORLD
+    );
+    EXPECT_EQ(received, expected);
+    EXPECT_THAT(
+        events,
+        ElementsAre(
+            "+kamping.alltoallv",
+            "+kamping.infer",
+            "+kamping.count_exchange",
+            "+kamping.flatten",
+            "-kamping.flatten",
+            "-kamping.count_exchange",
+            "-kamping.infer",
+            "+kamping.displs",
+            "-kamping.displs",
+            "+kamping.resize",
+            "-kamping.resize",
+            "-kamping.alltoallv"
+        )
+    );
+}
+
 TEST_F(InstrumentationTest, regions_end_when_an_operation_throws) {
     std::vector<int> received;
     EXPECT_THROW(

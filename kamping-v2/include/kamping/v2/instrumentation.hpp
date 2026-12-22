@@ -18,8 +18,10 @@
 /// - `kamping.infer`: the transfer of metadata before the operation (see infer.hpp), and inside it
 ///   `kamping.probe` (probing for a message to size the receive buffer) and `kamping.count_exchange` (the count
 ///   exchange strategy of alltoallv and allgatherv).
-/// - `kamping.displs` and `kamping.resize`: computing displacements and resizing a receive buffer. Both happen on first
-///   access, usually while the arguments of the MPI call are evaluated.
+/// - `kamping.flatten`, `kamping.displs` and `kamping.resize`: copying a nested send buffer into a flat one
+///   (`views::flatten_v`), computing displacements, and resizing a receive buffer. They happen on first access, usually
+///   while the arguments of the MPI call are evaluated. If the counts are exchanged, that already reads the send
+///   counts, so `kamping.flatten` is then inside `kamping.count_exchange`.
 ///
 /// Disabled by default. Unless `KAMPING_V2_ENABLE_INSTRUMENTATION` is defined (by the CMake option of the same name),
 /// the regions compile to nothing and `active_hooks` does not exist, so installing hooks that would never be called
@@ -27,34 +29,39 @@
 
 #ifdef KAMPING_V2_ENABLE_INSTRUMENTATION
 
-    // One set of hooks per program, also if shared libraries are built with hidden visibility.
-    #if defined(__GNUC__) || defined(__clang__)
-        #define KAMPING_V2_INSTRUMENTATION_EXPORT __attribute__((visibility("default")))
-    #else
-        #define KAMPING_V2_INSTRUMENTATION_EXPORT
-    #endif
-
 namespace kamping::v2::instrumentation {
+
+/// A function called with the name of a region.
+using hook = void (*)(char const* name);
 
 /// The functions called when a region begins and ends. A null pointer is not called.
 ///
 /// Regions of one thread are properly nested, also when an operation throws. The names are string literals. The
 /// functions may be called from several threads at once; `end` must not throw.
 struct hooks {
-    void (*begin)(char const* name) = nullptr; ///< Called when a region begins.
-    void (*end)(char const* name)   = nullptr; ///< Called when a region ends.
+    hook begin = nullptr; ///< Called when a region begins.
+    hook end   = nullptr; ///< Called when a region ends.
 };
+
+    // One set of hooks per program, also if shared libraries are built with hidden visibility.
+    #if defined(__GNUC__)
+        #pragma GCC visibility push(default)
+    #endif
 
 /// The hooks in use; none by default. Assign `{}` to remove them. Must not be changed while another thread is inside a
 /// KaMPIng-v2 call.
-KAMPING_V2_INSTRUMENTATION_EXPORT inline constinit hooks active_hooks{};
+inline hooks active_hooks{};
+
+    #if defined(__GNUC__)
+        #pragma GCC visibility pop
+    #endif
 
 /// Reports a region to the active hooks from construction to destruction. Use `KAMPING_V2_REGION` instead, which
 /// compiles to nothing if the instrumentation is disabled.
 class region {
     char const* _name;
     // Kept from the beginning of the region, so that a region is ended by the hooks that began it.
-    void (*_end)(char const*);
+    hook _end;
 
 public:
     /// Begins the region `name`, which must outlive it.
@@ -76,8 +83,6 @@ public:
 };
 
 } // namespace kamping::v2::instrumentation
-
-    #undef KAMPING_V2_INSTRUMENTATION_EXPORT
 
     /// Marks the rest of the enclosing scope as the region `name` (a string literal). At most one per scope.
     #define KAMPING_V2_REGION(name)                                      \
