@@ -31,6 +31,9 @@ while (true) {
 }
 ```
 
+An owned buffer is handed back only once: after that, calling `wait()` or `test()` again is an error, which is caught by
+an assertion. If all buffers are borrowed, `test()` just returns a `bool`.
+
 Moving an `iresult` keeps the buffer where it is, so the pointer MPI is writing to stays valid.
 
 ## Completing requests

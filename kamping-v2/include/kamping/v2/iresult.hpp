@@ -10,6 +10,7 @@
 
 #include <mpi.h>
 
+#include "kamping/v2/kassert.hpp"
 #include "kamping/v2/result.hpp"
 #include "kamping/v2/views/concepts.hpp"
 #include "mpi/handle.hpp"
@@ -30,6 +31,13 @@ namespace kamping::v2 {
 //     before checking the old request.)
 //
 // For the same reason the request cannot live in a common base class: base subobjects are destroyed after members.
+
+namespace detail {
+// Whether the caller keeps the buffer: it was passed as an lvalue, or does not own its data. Then test() need not hand
+// it back, and wait() may be called again after completion.
+template <typename Buf>
+concept stays_with_caller = std::is_lvalue_reference_v<Buf> || borrowed_buffer<Buf>;
+} // namespace detail
 
 // Primary template — specialised for one or two buffer types below.
 template <typename... Bufs>
@@ -65,7 +73,8 @@ class [[nodiscard]] iresult<Buf> {
         Buf buf;
     };
 
-    // On the heap, so that the buffer stays in place when the iresult is moved.
+    // On the heap, so that the buffer stays in place when the iresult is moved. Null once an owned buffer has been
+    // handed back.
     std::unique_ptr<holder> _holder;
     // Declared after _holder so that it is destroyed first (see the lifetime invariant above).
     mpi::experimental::request _request;
@@ -100,33 +109,43 @@ public:
 
     // ── Completion ───────────────────────────────────────────────────────────
 
-    /// Blocks until the operation completes, then returns the buffer: an owned buffer by value (the iresult is
-    /// left empty), a borrowed buffer by reference.
+    /// Blocks until the operation completes, then returns the buffer: an owned buffer by value, a borrowed buffer by
+    /// reference. An owned buffer is handed back only once: afterwards, `wait()` and `test()` must not be called again.
     ///
     /// @param status Optional: filled with the status of the operation. Defaults to `MPI_STATUS_IGNORE`.
     template <mpi::experimental::convertible_to_mpi_handle_ptr<MPI_Status> Status = MPI_Status*>
     Buf wait(Status&& status = MPI_STATUS_IGNORE) {
+        KAMPING_V2_ASSERT(_holder != nullptr, "the operation has already completed and its buffer was handed back");
         _request.wait(std::forward<Status>(status));
-        return std::forward<Buf>(_holder->buf);
+        return hand_back();
     }
 
     /// Checks whether the operation has completed, without blocking.
     ///
     /// For a borrowed buffer, returns whether the operation has completed. For an owned buffer, returns a
-    /// `std::optional` holding the buffer if it has (the iresult is then left empty), and `std::nullopt` if it is
-    /// still active, in which case you can test again or `wait()`.
+    /// `std::optional` holding the buffer if it has, and `std::nullopt` if it is still active, in which case you can
+    /// test again or `wait()`. Once the owned buffer has been handed back, neither must be called again.
     ///
     /// @param status Optional: filled with the status of the operation if it has completed. Defaults to
     /// `MPI_STATUS_IGNORE`.
     template <mpi::experimental::convertible_to_mpi_handle_ptr<MPI_Status> Status = MPI_Status*>
     auto test(Status&& status = MPI_STATUS_IGNORE) {
+        KAMPING_V2_ASSERT(_holder != nullptr, "the operation has already completed and its buffer was handed back");
         bool const done = _request.test(std::forward<Status>(status));
-        if constexpr (std::is_lvalue_reference_v<Buf> || kamping::v2::borrowed_buffer<Buf>) {
+        if constexpr (detail::stays_with_caller<Buf>) {
             return done;
         } else {
-            if (done)
-                return std::optional<Buf>{std::move(_holder->buf)};
-            return std::optional<Buf>{std::nullopt};
+            return done ? std::optional<Buf>{hand_back()} : std::nullopt;
+        }
+    }
+
+private:
+    Buf hand_back() {
+        if constexpr (detail::stays_with_caller<Buf>) {
+            return std::forward<Buf>(_holder->buf);
+        } else {
+            auto const completed = std::exchange(_holder, nullptr);
+            return std::move(completed->buf);
         }
     }
 };
@@ -144,6 +163,9 @@ class [[nodiscard]] iresult<SBuf, RBuf> {
         "pass a std::vector or std::array"
     );
 
+    static constexpr bool both_stay_with_caller = detail::stays_with_caller<SBuf> && detail::stays_with_caller<RBuf>;
+
+    // Null once the buffers have been handed back, unless both stay with the caller.
     std::unique_ptr<result<SBuf, RBuf>> _result;
     // Declared after _result so that it is destroyed first (see the lifetime invariant above).
     mpi::experimental::request _request;
@@ -184,27 +206,44 @@ public:
 
     // ── Completion ────────────────────────────────────────────────────────────
 
-    /// Blocks until the operation completes, then returns both buffers: owned buffers by value (the iresult is left
-    /// empty), borrowed buffers by reference.
+    /// Blocks until the operation completes, then returns both buffers: owned buffers by value, borrowed buffers by
+    /// reference. Owned buffers are handed back only once: afterwards, `wait()` and `test()` must not be called again.
     ///
     /// @param status Optional: filled with the status of the operation. Defaults to `MPI_STATUS_IGNORE`.
     template <mpi::experimental::convertible_to_mpi_handle_ptr<MPI_Status> Status = MPI_Status*>
     result<SBuf, RBuf> wait(Status&& status = MPI_STATUS_IGNORE) {
+        KAMPING_V2_ASSERT(_result != nullptr, "the operation has already completed and its buffer was handed back");
         _request.wait(std::forward<Status>(status));
-        return std::move(*_result);
+        return hand_back();
     }
 
     /// Checks whether the operation has completed, without blocking.
     ///
+    /// If both buffers are borrowed, returns whether the operation has completed. Otherwise, returns a `std::optional`
+    /// holding both buffers, as from `wait()`, if it has, and `std::nullopt` if it is still active, in which case you
+    /// can test again or `wait()`. Once owned buffers have been handed back, neither must be called again.
+    ///
     /// @param status Optional: filled with the status of the operation if it has completed. Defaults to
     /// `MPI_STATUS_IGNORE`.
-    /// @return Both buffers, as from `wait()`, if the operation has completed; `std::nullopt` if it is still active,
-    /// in which case you can test again or `wait()`.
     template <mpi::experimental::convertible_to_mpi_handle_ptr<MPI_Status> Status = MPI_Status*>
-    std::optional<result<SBuf, RBuf>> test(Status&& status = MPI_STATUS_IGNORE) {
-        if (_request.test(std::forward<Status>(status)))
-            return std::move(*_result);
-        return std::nullopt;
+    auto test(Status&& status = MPI_STATUS_IGNORE) {
+        KAMPING_V2_ASSERT(_result != nullptr, "the operation has already completed and its buffer was handed back");
+        bool const done = _request.test(std::forward<Status>(status));
+        if constexpr (both_stay_with_caller) {
+            return done;
+        } else {
+            return done ? std::optional<result<SBuf, RBuf>>{hand_back()} : std::nullopt;
+        }
+    }
+
+private:
+    result<SBuf, RBuf> hand_back() {
+        if constexpr (both_stay_with_caller) {
+            return result<SBuf, RBuf>{std::forward<SBuf>(_result->send), std::forward<RBuf>(_result->recv)};
+        } else {
+            auto const completed = std::exchange(_result, nullptr);
+            return std::move(*completed);
+        }
     }
 };
 

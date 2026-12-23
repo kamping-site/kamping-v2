@@ -6,6 +6,9 @@
 // printed.
 //
 // The active request is always an irecv from self without a matching send, so it can never complete.
+//
+// The iresult_wait_* scenarios complete an iresult again after its buffer was handed back, which must fail an
+// assertion.
 
 #include <cstdio>
 #include <cstring>
@@ -87,6 +90,21 @@ void iresult_during_unwinding() {
     }
 }
 
+/// An owned buffer is handed back only once, so completing again is an error.
+void iresult_wait_twice() {
+    kamping::v2::iresult<std::vector<int>> res(std::vector<int>(1));
+    res.wait(); // null request: completes immediately
+    res.wait();
+}
+
+void iresult_wait_after_test() {
+    int                                                    send = 0;
+    kamping::v2::iresult<std::span<int>, std::vector<int>> res(std::span{&send, 1}, std::vector<int>(1));
+    if (res.test()) {
+        res.wait();
+    }
+}
+
 /// Control: completed or released requests must not terminate.
 void completed_requests() {
     me::request_vector requests;
@@ -124,6 +142,10 @@ int main(int argc, char** argv) {
         iresult_destructor();
     } else if (std::strcmp(scenario, "iresult_during_unwinding") == 0) {
         iresult_during_unwinding();
+    } else if (std::strcmp(scenario, "iresult_wait_twice") == 0) {
+        iresult_wait_twice();
+    } else if (std::strcmp(scenario, "iresult_wait_after_test") == 0) {
+        iresult_wait_after_test();
     } else if (std::strcmp(scenario, "completed_requests") == 0) {
         completed_requests();
         MPI_Finalize();
