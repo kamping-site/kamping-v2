@@ -167,6 +167,7 @@ constexpr scenario scenarios[] = {
 } // namespace
 
 int main(int argc, char** argv) {
+    constexpr bool assertions_enabled = KAMPING_V2_ASSERT_ASSERTION_LEVEL >= KAMPING_V2_ASSERT_ASSERTION_LEVEL_NORMAL;
     if (argc != 2) {
         return 1;
     }
@@ -175,17 +176,15 @@ int main(int argc, char** argv) {
         valid_buffers();
         std::puts("CONTROL OK");
     }
-#if KAMPING_V2_ASSERT_ASSERTION_LEVEL >= KAMPING_V2_ASSERT_ASSERTION_LEVEL_NORMAL
     for (auto const& s: scenarios) {
         if (std::strcmp(argv[1], s.name) == 0) {
-            s.run();
-            std::puts("NOT DETECTED");
+            if (assertions_enabled) {
+                s.run();
+                std::puts("NOT DETECTED");
+            } else {
+                std::puts("ASSERTIONS DISABLED");
+            }
         }
     }
-#else
-    if (std::strcmp(argv[1], "valid_buffers") != 0) {
-        std::puts("ASSERTIONS DISABLED");
-    }
-#endif
     MPI_Finalize();
 }
