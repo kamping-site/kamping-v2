@@ -10,8 +10,10 @@
 #include "kamping/v2/views/auto_counts_view.hpp"
 #include "kamping/v2/views/auto_displs_view.hpp"
 #include "kamping/v2/views/concepts.hpp"
+#include "kamping/v2/views/flatten_v_view.hpp"
 #include "kamping/v2/views/resize_v_view.hpp"
 #include "kamping/v2/views/resize_view.hpp"
+#include "kamping/v2/views/with_counts_view.hpp"
 #include "kamping/v2/views/with_type_view.hpp"
 
 namespace views = kamping::v2::views;
@@ -24,6 +26,25 @@ TEST(MaterializeTest, NoOpOnPlainBuffer) {
     static_assert(!kamping::v2::has_materialize<std::vector<int>>);
     kamping::v2::materialize(data);
     EXPECT_EQ(data.size(), 3u);
+}
+
+// ── Send buffers ──────────────────────────────────────────────────────────────
+
+TEST(MaterializeTest, ComputesDisplacementsOfSendBuffer) {
+    std::vector<int> data(6), counts{1, 2, 3}, displs(3, -1);
+    auto const       buf = data | views::with_counts(counts) | views::auto_displs(displs);
+    kamping::v2::materialize(buf);
+    EXPECT_EQ(displs, (std::vector<int>{0, 1, 3}));
+}
+
+TEST(MaterializeTest, FlattensSendBuffer) {
+    std::vector<std::vector<int>> per_rank{{1}, {2, 3}};
+    std::vector<int>              flat, counts(2), displs(2);
+    auto                          buf = per_rank | views::flatten_v(kamping::v2::resize, flat, counts, displs);
+    EXPECT_TRUE(flat.empty());
+    buf.set_comm_size(2);
+    kamping::v2::materialize(buf);
+    EXPECT_EQ(flat, (std::vector<int>{1, 2, 3}));
 }
 
 // ── resize_view (single-count deferred recv) ──────────────────────────────────

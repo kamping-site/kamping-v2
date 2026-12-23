@@ -80,7 +80,7 @@ public:
             }
         }
         kamping::v2::resize_for_receive(_base, total);
-        kamping::v2::materialize(_base);
+        detail::materialize_deferred(_base);
     }
 
     /// Triggers the lazy resize, then returns the data pointer.

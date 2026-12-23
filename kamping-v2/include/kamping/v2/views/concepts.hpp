@@ -88,44 +88,52 @@ decltype(auto) chosen_count_exchange(Buf& buf) {
 }
 } // namespace detail
 
-/// A buffer that can be eagerly realized via a `materialize()` member. The
-/// deferred receive views (`resize_view`, `resize_v_view`) implement this to
-/// perform up front the resize / displacement computation that they otherwise
-/// postpone until their data pointer is first queried.
+/// A deferred receive buffer with a `materialize()` member (`resize_view`, `resize_v_view`), which resizes the
+/// container up front instead of when its data pointer is first accessed. Called by the free function `materialize()`.
 template <typename T>
 concept has_materialize = requires(T& t) { t.materialize(); };
 
-/// @brief Forces a deferred receive buffer to realize its backing storage *now*.
+namespace detail {
+/// Calls `materialize()` on a deferred receive buffer. The step that views need of the buffer they wrap.
+template <typename T>
+constexpr void materialize_deferred(T& buf) {
+    if constexpr (has_materialize<T> && (deferred_recv_buf<T> || deferred_recv_buf_v<T>)) {
+        buf.materialize();
+    }
+}
+} // namespace detail
+
+/// @brief Performs everything that the views of a send or receive buffer otherwise postpone until first use.
 ///
-/// Deferred receive buffers (those built with `views::resize` / `views::resize_v` /
-/// `views::auto_recv` / `views::auto_recv_v`) postpone resizing the underlying
-/// container and computing displacements until their data pointer is first accessed
-/// during the MPI call. Custom collectives sometimes need the buffer fully realized
-/// *before* the actual exchange — for instance to read back the final displacements
-/// in order to lay out a multi-phase transfer. `materialize` makes that an explicit,
-/// public operation instead of relying on the side effect of a `ptr()` access.
+/// Afterwards, `count()`, `ptr()`, `counts()` and `displs()` of `buf` have their final values, and accessing them
+/// through a `const` buffer only reads. Use it before several threads share a buffer, or in custom collectives that
+/// need the displacements or the data pointer before the exchange:
 ///
-/// Contract: after `materialize(buf)` returns, `count()`, `ptr()`, `counts()` and
-/// `displs()` on `buf` yield final, stable values and the backing storage is sized.
-/// The operation is idempotent — calling it repeatedly, or letting the MPI wrapper
-/// trigger the lazy realization afterwards, is harmless.
+/// - deferred receive buffers (`views::resize`, `views::resize_v`, `auto_recv`, `auto_recv_v`) resize the container;
+/// - `views::auto_displs` computes the displacements;
+/// - send buffers that copy the data (`views::flatten_v`, `views::serialize`, `views::kokkos`) make the copy.
 ///
-/// The `materialize()` member is only invoked on buffers that are *both* materializable
-/// and an actual deferred receive buffer; on anything else (a plain, already-concrete
-/// buffer, or an unrelated type that merely happens to expose a `materialize()` member)
-/// this is a no-op, so it is safe to call unconditionally in generic code.
+/// On a buffer without such views, e.g. a container, it has no effect. Calling it again, or before passing the buffer
+/// to an operation, is harmless.
 ///
-/// Propagates automatically through kamping view layers: an outer wrapper (with_type,
-/// GPU/serialization adaptors, …) around a deferred buffer forwards materialize() — see
-/// view_interface.hpp — so a nested deferred buffer is realized regardless of how many
-/// layers wrap it.
+/// What the buffer needs to know has to be set before, as `infer()` does it: the count of a deferred receive buffer
+/// (`set_recv_count()`, or `set_comm_size()`, the counts and `commit_counts()`), and the communicator size of a
+/// deferred send buffer (`set_comm_size()`).
 ///
-/// @param buf The buffer to realize. Mutated in place.
+/// @param buf The buffer, modified in place.
 template <typename T>
 constexpr void materialize(T&& buf) {
-    using B = std::remove_reference_t<T>;
-    if constexpr (has_materialize<B> && (deferred_recv_buf<B> || deferred_recv_buf_v<B>)) {
-        buf.materialize();
+    detail::materialize_deferred(buf);
+    // Views compute on first access, also through a const buffer.
+    auto const& accessed = buf;
+    if constexpr (mpi::experimental::has_mpi_counts<T>) {
+        static_cast<void>(mpi::experimental::counts(accessed));
+    }
+    if constexpr (mpi::experimental::has_mpi_displs<T>) {
+        static_cast<void>(mpi::experimental::displs(accessed));
+    }
+    if constexpr (requires { mpi::experimental::ptr(accessed); }) {
+        static_cast<void>(mpi::experimental::ptr(accessed));
     }
 }
 

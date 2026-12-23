@@ -80,3 +80,12 @@ TEST(CerealView, Bcast) {
 
     EXPECT_EQ(data, (Map{{"one", 1}, {"two", 2}, {"forty-two", 42}}));
 }
+
+TEST(CerealView, MaterializeSerializesSendBuffer) {
+    std::string data = "short";
+    auto const  view = data | kamping::v2::views::serialize;
+    kamping::v2::materialize(view);
+    auto const size = kamping::v2::count(view);
+    data.assign(100, 'x');
+    EXPECT_EQ(kamping::v2::count(view), size); // already serialized
+}
