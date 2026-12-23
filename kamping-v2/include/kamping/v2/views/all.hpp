@@ -75,7 +75,7 @@ public:
 template <typename R>
     requires(
         kamping::v2::view<std::remove_cvref_t<R>>
-            ? (!std::is_lvalue_reference_v<R> || std::copyable<std::remove_cvref_t<R>>)
+            ? (!std::is_lvalue_reference_v<R> || std::copy_constructible<std::remove_cvref_t<R>>)
             : (std::is_lvalue_reference_v<R> || !detail::is_initializer_list<std::remove_cvref_t<R>>)
     )
 constexpr auto all(R&& r) {
