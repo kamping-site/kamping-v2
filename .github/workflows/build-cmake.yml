@@ -59,8 +59,10 @@ jobs:
       ctest_args: ${{ matrix.ctest_args || '' }}
 
   # The remaining combinations, which rarely fail on their own. Only on main, to keep pull requests cheap.
+  # The name must not use the matrix: it is also shown on pull requests, where the job is skipped and the matrix is not
+  # evaluated.
   build-main:
-    name: ${{ matrix.name }}
+    name: main only
     if: github.event_name == 'push'
     strategy:
       fail-fast: false
@@ -82,6 +84,7 @@ jobs:
             ctest_args: -R 'kokkos|cereal|test_install'
     uses: ./.github/workflows/build-and-test.yml
     with:
+      name: ${{ matrix.name }}
       mpi: ${{ matrix.mpi }}
       cxx: ${{ matrix.cxx }}
       cmake_args: ${{ matrix.cmake_args || '' }}

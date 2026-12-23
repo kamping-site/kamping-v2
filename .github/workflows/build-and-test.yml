@@ -5,6 +5,10 @@ name: Build and test
 on:
   workflow_call:
     inputs:
+      name:
+        description: Name of the job, shown after the name of the calling job.
+        type: string
+        default: run
       mpi:
         description: MPI library, as named by mpi4py/setup-mpi.
         type: string
@@ -28,6 +32,7 @@ on:
 
 jobs:
   run:
+    name: ${{ inputs.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
