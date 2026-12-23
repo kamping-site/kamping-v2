@@ -32,6 +32,11 @@ concept has_commit_counts = requires(T& t) { t.commit_counts(); };
 template <typename T>
 concept deferred_recv_buf = requires(T& t, std::ptrdiff_t n) { t.set_recv_count(n); };
 
+/// A deferred receive buffer that can drop the count of an earlier `set_recv_count()`, so that its own count holds
+/// again. Optional: the root of a `bcast` calls it, because it sends the buffer and nothing is inferred there.
+template <typename T>
+concept has_clear_recv_count = requires(T& t) { t.clear_recv_count(); };
+
 /// A type that participates in the set_comm_size() protocol: infer() tells it the communicator size before the
 /// per-rank counts are exchanged.
 template <typename T>

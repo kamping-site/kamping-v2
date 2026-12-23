@@ -253,6 +253,14 @@ public:
     {
         derived_view().base().set_recv_count(n);
     }
+
+    /// Forwards clear_recv_count() like set_recv_count().
+    template <typename Self = Derived>
+    void clear_recv_count()
+        requires kamping::v2::has_clear_recv_count<decltype(std::declval<Self&>().base())>
+    {
+        derived_view().base().clear_recv_count();
+    }
 };
 
 /// CRTP base of all kamping views.

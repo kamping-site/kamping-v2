@@ -48,6 +48,12 @@ public:
         _needs_resize = true;
     }
 
+    /// Drops the count of an earlier set_recv_count(), so that the count is that of the wrapped buffer again.
+    void clear_recv_count() {
+        _recv_count.reset();
+        _needs_resize = false;
+    }
+
     /// Returns the recv count set by set_recv_count(). Overrides view_interface::mpi_count().
     std::ptrdiff_t mpi_count() const {
         if (_recv_count) {

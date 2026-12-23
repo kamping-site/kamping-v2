@@ -166,6 +166,12 @@ template <mpi::experimental::send_recv_buffer SRBuf>
 auto default_infer(comm_op::bcast, SRBuf& srbuf, int root, MPI_Comm comm) {
     if constexpr (kamping::v2::deferred_recv_buf<SRBuf>) {
         mpi::experimental::comm_view cv{comm};
+        if constexpr (kamping::v2::has_clear_recv_count<SRBuf>) {
+            if (cv.rank() == root) {
+                // The root sends its current data, not as many elements as it received in an earlier operation.
+                srbuf.clear_recv_count();
+            }
+        }
         int send_count = cv.rank() == root ? static_cast<int>(mpi::experimental::count(srbuf)) : 0;
         mpi::experimental::bcast(v2::views::ref_single(send_count), root, comm);
         if (cv.rank() != root) {

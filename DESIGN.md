@@ -518,6 +518,9 @@ concept deferred_recv_buf<T> = recv_buffer<T> && requires(T& t) {
 };
 ```
 
+A deferred buffer keeps this count until the next inference. The root of a `bcast` sends the buffer and infers nothing, so
+`infer()` calls the optional member `clear_recv_count()` there, after which the buffer's own count holds again.
+
 **Example: `views::resize`**
 
 ```cpp
