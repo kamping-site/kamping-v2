@@ -54,6 +54,7 @@ template <typename Buf>
 class [[nodiscard]] iresult<Buf> {
     // Holds the buffer as it was passed, like result<SBuf, RBuf>: a reference for an lvalue, the object itself for an
     // rvalue. Not all_t<Buf>, which copies views, so wait() could not return the caller's object.
+    // A struct, because std::unique_ptr cannot hold a reference.
     struct holder {
         Buf buf;
     };
