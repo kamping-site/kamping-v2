@@ -96,6 +96,41 @@ add_executable(test_v2_iresult iresult_test.cpp)
 target_link_libraries(test_v2_iresult PRIVATE kamping::v2 kamping_v2_warnings KaTestrophe::main)
 katestrophe_add_mpi_test(test_v2_iresult CORES 1)
 
+# Every scenario must fail an assertion, so each runs as its own process.
+add_executable(test_v2_layout_check layout_check_test.cpp)
+target_link_libraries(test_v2_layout_check PRIVATE kamping::v2 kamping_v2_warnings)
+foreach (
+    scenario
+    derived_type
+    bytes
+    alltoallv_send
+    alltoallv_receive
+    allgatherv_receive
+    gatherv_receive
+    scatterv_send
+    valid_buffers
+)
+    add_test(NAME test_v2_layout_check.${scenario}
+             COMMAND ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 1 ${MPIEXEC_PREFLAGS}
+                     $<TARGET_FILE:test_v2_layout_check> ${MPIEXEC_POSTFLAGS} ${scenario}
+    )
+    set_tests_properties(
+        test_v2_layout_check.${scenario}
+        PROPERTIES PASS_REGULAR_EXPRESSION
+                   "displacements of the (send|receive) buffer exceed"
+                   FAIL_REGULAR_EXPRESSION
+                   "NOT DETECTED"
+                   SKIP_REGULAR_EXPRESSION
+                   "ASSERTIONS DISABLED"
+                   TIMEOUT
+                   30
+    )
+endforeach ()
+set_tests_properties(
+    test_v2_layout_check.valid_buffers PROPERTIES PASS_REGULAR_EXPRESSION "CONTROL OK" FAIL_REGULAR_EXPRESSION
+                                                  "buffer exceed"
+)
+
 # Dropping a still-active request must call std::terminate. Each scenario runs as its own process, since it ends it.
 # Covers both layers: the core request and request_vector, and the v2 iresult that builds on them.
 add_executable(test_v2_terminate_on_active_request terminate_on_active_request_test.cpp)
