@@ -11,7 +11,8 @@ set(DOXYGEN_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/doxygen)
 set(DOXYGEN_RECURSIVE YES)
 set(DOXYGEN_FILE_PATTERNS *.hpp)
 set(DOXYGEN_EXCLUDE_SYMBOLS *::detail::* *::detail)
-set(DOXYGEN_PREDEFINED MPI_VERSION=4 DSTL_HAS_OPENMP) # document thread_multiple_comm, which needs OpenMP
+# document what is only declared with MPI 4, OpenMP (thread_multiple_comm) or instrumentation (active_hooks)
+set(DOXYGEN_PREDEFINED MPI_VERSION=4 DSTL_HAS_OPENMP KAMPING_V2_ENABLE_INSTRUMENTATION)
 set(DOXYGEN_BUILTIN_STL_SUPPORT YES)
 set(DOXYGEN_EXTRACT_STATIC YES)
 set(DOXYGEN_INLINE_INHERITED_MEMB YES) # e.g. rank() of comm_view, from its accessor base

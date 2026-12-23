@@ -10,6 +10,7 @@
 
 #include "kamping/v2/handle.hpp"
 #include "kamping/v2/infer.hpp"
+#include "kamping/v2/instrumentation.hpp"
 #include "mpi/handle.hpp"
 #include "mpi/p2p/mrecv.hpp"
 #include "mpi/p2p/recv.hpp"
@@ -52,6 +53,7 @@ template <
     mpi::experimental::convertible_to_mpi_handle<MPI_Comm>       Comm,
     mpi::experimental::convertible_to_mpi_handle_ptr<MPI_Status> Status = MPI_Status*>
 auto recv(RBuf&& rbuf, Source source, Tag tag, Comm const& comm, Status&& status = MPI_STATUS_IGNORE) -> RBuf {
+    KAMPING_V2_REGION("kamping.recv");
     detail::infer_and_recv(
         rbuf,
         mpi::experimental::to_rank(source),

@@ -9,6 +9,7 @@
 
 #include "kamping/v2/handle.hpp"
 #include "kamping/v2/infer.hpp"
+#include "kamping/v2/instrumentation.hpp"
 #include "kamping/v2/p2p/constants.hpp"
 #include "kamping/v2/result.hpp"
 #include "mpi/handle.hpp"
@@ -41,6 +42,7 @@ auto sendrecv(
     Comm const& comm,
     Status&&    status = MPI_STATUS_IGNORE
 ) -> result<SBuf, RBuf> {
+    KAMPING_V2_REGION("kamping.sendrecv");
     result<SBuf, RBuf> res{std::forward<SBuf>(sbuf), std::forward<RBuf>(rbuf)};
     kamping::v2::infer(
         comm_op::sendrecv{},

@@ -9,6 +9,7 @@
 
 #include "kamping/v2/comm_op.hpp"
 #include "kamping/v2/infer.hpp"
+#include "kamping/v2/instrumentation.hpp"
 #include "kamping/v2/result.hpp"
 #include "mpi/collectives/allgatherv.hpp"
 #include "mpi/handle.hpp"
@@ -23,6 +24,7 @@ template <
     mpi::experimental::recv_buffer_v                       RBuf,
     mpi::experimental::convertible_to_mpi_handle<MPI_Comm> Comm>
 auto allgatherv(SBuf&& sbuf, RBuf&& rbuf, Comm const& comm) -> result<SBuf, RBuf> {
+    KAMPING_V2_REGION("kamping.allgatherv");
     result<SBuf, RBuf> res{std::forward<SBuf>(sbuf), std::forward<RBuf>(rbuf)};
     kamping::v2::infer(comm_op::allgatherv{}, res.send, res.recv, mpi::experimental::handle(comm));
     mpi::experimental::allgatherv(res.send, res.recv, comm);

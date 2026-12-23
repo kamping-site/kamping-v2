@@ -9,6 +9,7 @@
 #include <mpi.h>
 
 #include "kamping/v2/handle.hpp"
+#include "kamping/v2/instrumentation.hpp"
 #include "kamping/v2/p2p/constants.hpp"
 #include "kamping/v2/p2p/send_mode.hpp"
 #include "mpi/handle.hpp"
@@ -26,6 +27,7 @@ template <
     mpi::experimental::message_tag                         Tag,
     mpi::experimental::convertible_to_mpi_handle<MPI_Comm> Comm>
 auto send(SendMode&&, SBuf&& sbuf, Dest dest, Tag tag, Comm const& comm) -> SBuf {
+    KAMPING_V2_REGION("kamping.send");
     using mode_t = std::remove_cvref_t<SendMode>;
     if constexpr (std::same_as<mode_t, send_mode::standard_t>) {
         mpi::experimental::send(sbuf, std::move(dest), std::move(tag), comm);

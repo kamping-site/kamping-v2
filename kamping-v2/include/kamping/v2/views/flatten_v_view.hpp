@@ -11,6 +11,7 @@
 #include <span>
 #include <vector>
 
+#include "kamping/v2/instrumentation.hpp"
 #include "kamping/v2/kassert.hpp"
 #include "kamping/v2/views/adaptor.hpp"
 #include "kamping/v2/views/all.hpp"
@@ -79,6 +80,7 @@ class flatten_v_view
     void ensure_flattened() const {
         if (!_needs_flatten)
             return;
+        KAMPING_V2_REGION("kamping.flatten");
 
         // The counts/displs arrays span one entry per rank. For a dense nested buffer
         // there is exactly one inner range per rank, so the source size is the rank

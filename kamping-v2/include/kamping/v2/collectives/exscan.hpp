@@ -10,6 +10,7 @@
 
 #include "kamping/v2/comm_op.hpp"
 #include "kamping/v2/infer.hpp"
+#include "kamping/v2/instrumentation.hpp"
 #include "kamping/v2/result.hpp"
 #include "mpi/collectives/exscan.hpp"
 #include "mpi/handle.hpp"
@@ -31,6 +32,7 @@ template <
     mpi::experimental::valid_op<SBuf, RBuf>                Op,
     mpi::experimental::convertible_to_mpi_handle<MPI_Comm> Comm>
 auto exscan(SBuf&& sbuf, RBuf&& rbuf, Op const& op, Comm const& comm) -> result<SBuf, RBuf> {
+    KAMPING_V2_REGION("kamping.exscan");
     result<SBuf, RBuf> res{std::forward<SBuf>(sbuf), std::forward<RBuf>(rbuf)};
     kamping::v2::infer(
         comm_op::exscan{},

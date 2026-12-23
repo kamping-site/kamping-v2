@@ -9,6 +9,7 @@
 #include <utility>
 #include <vector>
 
+#include "kamping/v2/instrumentation.hpp"
 #include "kamping/v2/kassert.hpp"
 #include "kamping/v2/views/adaptor.hpp"
 #include "kamping/v2/views/all.hpp"
@@ -85,6 +86,7 @@ public:
     /// @return The displacements, computing them first if the counts changed.
     std::span<int const> mpi_displs() const {
         if (_needs_to_compute_displs) {
+            KAMPING_V2_REGION("kamping.displs");
             auto&& counts = mpi::experimental::counts(base());
             if constexpr (resize) {
                 if (static_cast<std::ptrdiff_t>(std::ranges::size(_displs))

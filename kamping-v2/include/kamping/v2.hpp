@@ -22,6 +22,7 @@
 #include "kamping/v2/handle.hpp"                   // IWYU pragma: export
 #include "kamping/v2/infer.hpp"                    // IWYU pragma: export
 #include "kamping/v2/info.hpp"                     // IWYU pragma: export
+#include "kamping/v2/instrumentation.hpp"          // IWYU pragma: export
 #include "kamping/v2/iresult.hpp"                  // IWYU pragma: export
 #include "kamping/v2/ops.hpp"                      // IWYU pragma: export
 #include "kamping/v2/p2p.hpp"                      // IWYU pragma: export

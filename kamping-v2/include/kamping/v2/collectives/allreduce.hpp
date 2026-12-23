@@ -10,6 +10,7 @@
 
 #include "kamping/v2/comm_op.hpp"
 #include "kamping/v2/infer.hpp"
+#include "kamping/v2/instrumentation.hpp"
 #include "kamping/v2/result.hpp"
 #include "mpi/collectives/allreduce.hpp"
 #include "mpi/handle.hpp"
@@ -29,6 +30,7 @@ template <
     mpi::experimental::valid_op<SBuf, RBuf>                Op,
     mpi::experimental::convertible_to_mpi_handle<MPI_Comm> Comm>
 auto allreduce(SBuf&& sbuf, RBuf&& rbuf, Op const& op, Comm const& comm) -> result<SBuf, RBuf> {
+    KAMPING_V2_REGION("kamping.allreduce");
     result<SBuf, RBuf> res{std::forward<SBuf>(sbuf), std::forward<RBuf>(rbuf)};
     kamping::v2::infer(
         comm_op::allreduce{},

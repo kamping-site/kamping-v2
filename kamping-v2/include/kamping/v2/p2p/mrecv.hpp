@@ -9,6 +9,7 @@
 #include <mpi.h>
 
 #include "kamping/v2/infer.hpp"
+#include "kamping/v2/instrumentation.hpp"
 #include "kamping/v2/iresult.hpp"
 #include "kamping/v2/p2p/probe.hpp"
 #include "kamping/v2/views/concepts.hpp"
@@ -32,6 +33,7 @@ template <
     mpi::experimental::recv_buffer                               RBuf,
     mpi::experimental::convertible_to_mpi_handle_ptr<MPI_Status> Status = MPI_Status*>
 auto mrecv(RBuf&& rbuf, probe_result probe, Status&& status = MPI_STATUS_IGNORE) -> RBuf {
+    KAMPING_V2_REGION("kamping.mrecv");
     static_assert(
         kamping::v2::supports_matched_probe<std::remove_cvref_t<RBuf>>,
         "This buffer type does not support matched receives (supports_matched_probe is false)."
@@ -50,6 +52,7 @@ auto mrecv(RBuf&& rbuf, probe_result probe, Status&& status = MPI_STATUS_IGNORE)
 /// @return The buffer (ownership semantics match blocking recv).
 template <mpi::experimental::recv_buffer RBuf, mpi::experimental::convertible_to_mpi_handle_ptr<MPI_Request> Request>
 auto imrecv(Request&& request, RBuf&& rbuf, probe_result probe) -> RBuf {
+    KAMPING_V2_REGION("kamping.imrecv");
     static_assert(
         kamping::v2::supports_matched_probe<std::remove_cvref_t<RBuf>>,
         "This buffer type does not support matched receives (supports_matched_probe is false)."
@@ -67,6 +70,7 @@ auto imrecv(Request&& request, RBuf&& rbuf, probe_result probe) -> RBuf {
 /// @return An iresult to wait on or test for the received buffer.
 template <mpi::experimental::recv_buffer RBuf>
 auto imrecv(RBuf&& rbuf, probe_result probe) -> iresult<RBuf> {
+    KAMPING_V2_REGION("kamping.imrecv");
     static_assert(
         kamping::v2::supports_matched_probe<std::remove_cvref_t<RBuf>>,
         "This buffer type does not support matched receives (supports_matched_probe is false)."

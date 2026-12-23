@@ -9,6 +9,7 @@
 
 #include "kamping/v2/comm_op.hpp"
 #include "kamping/v2/infer.hpp"
+#include "kamping/v2/instrumentation.hpp"
 #include "kamping/v2/result.hpp"
 #include "mpi/collectives/gatherv.hpp"
 #include "mpi/handle.hpp"
@@ -27,6 +28,7 @@ template <
     mpi::experimental::rank                                Root,
     mpi::experimental::convertible_to_mpi_handle<MPI_Comm> Comm>
 auto gatherv(SBuf&& sbuf, RBuf&& rbuf, Root root, Comm const& comm) -> result<SBuf, RBuf> {
+    KAMPING_V2_REGION("kamping.gatherv");
     result<SBuf, RBuf> res{std::forward<SBuf>(sbuf), std::forward<RBuf>(rbuf)};
     kamping::v2::infer(
         comm_op::gatherv{},
