@@ -498,7 +498,8 @@ auto isend(SBuf&& sbuf, Dest dest, Tag tag, Comm const& comm) -> iresult<SBuf> {
 ```
 
 The v2 layer also offers each operation with a caller-supplied request, passed as the *first* argument (see
-[Arguments and defaults](#arguments-and-defaults)); those overloads return the buffer instead of an iresult.
+[Arguments and defaults](#arguments-and-defaults)); those overloads return `void`. A request cannot store the
+buffer, so they reject rvalues that own their data (`detail::outlives_call`).
 
 **`iresult<Buf>` properties:**
 - Move-only (buffer pointer captured by MPI stays stable)

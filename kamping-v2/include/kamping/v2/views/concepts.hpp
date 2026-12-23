@@ -10,6 +10,8 @@
 
 #include <mpi.h>
 #include <mpi/buffer.hpp>
+#include <mpi/mpi_span.hpp>
+#include <mpi/sentinels.hpp>
 
 namespace kamping::v2 {
 
@@ -144,8 +146,8 @@ concept deferred_send_buf_v = mpi::experimental::send_buffer_v<T> && has_set_com
 ///
 /// A "borrowed" buffer does not own its data: the underlying memory is managed externally and outlives the buffer
 /// object. Non-blocking operations use this to decide whether the buffer has to be handed back on completion (see
-/// iresult). The default covers any std::ranges::borrowed_range (e.g. std::span); kamping views propagate
-/// borrowedness from their base.
+/// iresult), and whether a temporary can be used with a caller-supplied request. The default covers any
+/// std::ranges::borrowed_range (e.g. std::span); kamping views propagate borrowedness from their base.
 ///
 /// @code
 /// template <>
@@ -154,9 +156,33 @@ concept deferred_send_buf_v = mpi::experimental::send_buffer_v<T> && has_set_com
 template <typename T>
 inline constexpr bool enable_borrowed_buffer = std::ranges::borrowed_range<T>;
 
+template <>
+inline constexpr bool enable_borrowed_buffer<mpi::experimental::mpi_span> = true;
+template <>
+inline constexpr bool enable_borrowed_buffer<mpi::experimental::mpi_cspan> = true;
+template <>
+inline constexpr bool enable_borrowed_buffer<mpi::experimental::mpi_span_v> = true;
+template <>
+inline constexpr bool enable_borrowed_buffer<mpi::experimental::mpi_cspan_v> = true;
+template <>
+inline constexpr bool enable_borrowed_buffer<mpi::experimental::bottom_t> = true;
+template <>
+inline constexpr bool enable_borrowed_buffer<mpi::experimental::inplace_t> = true;
+template <>
+inline constexpr bool enable_borrowed_buffer<mpi::experimental::null_buf_t> = true;
+template <>
+inline constexpr bool enable_borrowed_buffer<mpi::experimental::null_buf_v_t> = true;
+
 /// A buffer that does not own its data; see `enable_borrowed_buffer`.
 template <typename T>
 concept borrowed_buffer = enable_borrowed_buffer<std::remove_cvref_t<T>>;
+
+namespace detail {
+// For a forwarding reference `Buf&&`: the data still exists after the call, because the argument is an lvalue or does
+// not own its data. Required with a caller-supplied request, which has no place to keep the buffer.
+template <typename Buf>
+concept outlives_call = std::is_lvalue_reference_v<Buf> || borrowed_buffer<Buf>;
+} // namespace detail
 
 /// Trait controlling whether infer() uses matched probing (MPI_Mprobe / MPI_Mrecv)
 /// for a deferred recv buffer.  Defaults to `true`.  Set to `false` for buffer

@@ -28,15 +28,20 @@
 namespace kamping::v2 {
 
 /// Starts receiving a message from `source` with `tag` into `rbuf`, using the caller-supplied `request` (`MPI_Irecv`,
-/// or `MPI_Imrecv` for a deferred buffer). The caller must keep `rbuf` alive and complete `request`.
-/// @return The receive buffer (owned if passed as rvalue, borrowed otherwise).
+/// or `MPI_Imrecv` for a deferred buffer). The caller must keep `rbuf` alive and complete `request`, so a
+/// temporary that owns its data is rejected.
 template <
     mpi::experimental::convertible_to_mpi_handle_ptr<MPI_Request> Request,
     mpi::experimental::recv_buffer                                RBuf,
     mpi::experimental::sender                                     Source,
     mpi::experimental::tag                                        Tag,
     mpi::experimental::convertible_to_mpi_handle<MPI_Comm>        Comm>
-auto irecv(Request&& request, RBuf&& rbuf, Source source, Tag tag, Comm const& comm) -> RBuf {
+void irecv(Request&& request, RBuf&& rbuf, Source source, Tag tag, Comm const& comm) {
+    static_assert(
+        detail::outlives_call<RBuf>,
+        "a caller-supplied request cannot keep a temporary buffer alive until the operation completes; pass an lvalue "
+        "or a non-owning buffer (e.g. std::span), or leave out the request to get an iresult that owns the buffer"
+    );
     detail::infer_and_recv(
         rbuf,
         mpi::experimental::to_rank(source),
@@ -45,7 +50,6 @@ auto irecv(Request&& request, RBuf&& rbuf, Source source, Tag tag, Comm const& c
         [&](int src, int tg) { mpi::experimental::irecv(rbuf, src, tg, comm, std::forward<Request>(request)); },
         [&](MPI_Message* msg) { mpi::experimental::imrecv(rbuf, msg, std::forward<Request>(request)); }
     );
-    return std::forward<RBuf>(rbuf);
 }
 
 /// Like the overload above, receiving with any tag.
@@ -54,8 +58,8 @@ template <
     mpi::experimental::recv_buffer                                RBuf,
     mpi::experimental::sender                                     Source,
     mpi::experimental::convertible_to_mpi_handle<MPI_Comm>        Comm>
-auto irecv(Request&& request, RBuf&& rbuf, Source source, Comm const& comm) -> RBuf {
-    return kamping::v2::irecv(
+void irecv(Request&& request, RBuf&& rbuf, Source source, Comm const& comm) {
+    kamping::v2::irecv(
         std::forward<Request>(request),
         std::forward<RBuf>(rbuf),
         std::move(source),
@@ -69,8 +73,8 @@ template <
     mpi::experimental::convertible_to_mpi_handle_ptr<MPI_Request> Request,
     mpi::experimental::recv_buffer                                RBuf,
     mpi::experimental::convertible_to_mpi_handle<MPI_Comm>        Comm>
-auto irecv(Request&& request, RBuf&& rbuf, Comm const& comm) -> RBuf {
-    return kamping::v2::irecv(
+void irecv(Request&& request, RBuf&& rbuf, Comm const& comm) {
+    kamping::v2::irecv(
         std::forward<Request>(request),
         std::forward<RBuf>(rbuf),
         mpi::experimental::any_source,

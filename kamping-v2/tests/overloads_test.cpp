@@ -4,7 +4,11 @@
 // Calls every overload of the kamping::v2 operations, checking the values used for omitted arguments: send tag
 // DEFAULT_SEND_TAG, any source and any tag for receives, root 0, std::plus<> as reduction operation.
 
+#include <array>
 #include <functional>
+#include <initializer_list>
+#include <span>
+#include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -75,6 +79,42 @@ TEST(OverloadsTest, NonBlockingSendRecv) {
         v2::irecv(req, buf, 0, 6, comm);
         req.wait();
         EXPECT_EQ(buf[0], 4);
+    }
+}
+
+// With a caller-supplied request, nothing keeps a temporary alive until the operation completes (#132).
+static_assert(v2::detail::outlives_call<std::vector<int>&>);
+static_assert(v2::detail::outlives_call<std::array<int, 4> const&>);
+static_assert(v2::detail::outlives_call<std::span<int>>);
+static_assert(v2::detail::outlives_call<v2::mpi_span>);
+static_assert(v2::detail::outlives_call<v2::mpi_cspan>);
+static_assert(v2::detail::outlives_call<decltype(std::declval<std::vector<int>&>() | v2::views::resize)>);
+static_assert(!v2::detail::outlives_call<std::vector<int>>);
+static_assert(!v2::detail::outlives_call<std::array<int, 4>>);
+static_assert(!v2::detail::outlives_call<std::initializer_list<int>>);
+static_assert(!v2::detail::outlives_call<decltype(std::vector<int>{} | v2::views::resize)>);
+static_assert(!v2::detail::outlives_call<decltype(v2::auto_recv<int>())>);
+
+TEST(OverloadsTest, CallerRequestWithNonOwningTemporaries) {
+    auto comm = world();
+    if (comm.size() < 2 || comm.rank() > 1) {
+        return;
+    }
+    v2::request_vector requests;
+    if (comm.rank() == 0) {
+        std::array<int, 2> const a{1, 2};
+        std::vector<int> const   b{3, 4, 5};
+        v2::isend(requests.emplace_back(), std::span{a}, 1, comm);
+        v2::isend(requests.emplace_back(), v2::mpi_cspan(b.data(), 3, MPI_INT), 1, comm);
+        v2::waitall(requests);
+    } else {
+        std::array<int, 2> a{};
+        std::vector<int>   b;
+        v2::irecv(requests.emplace_back(), v2::mpi_span(a.data(), 2, MPI_INT), 0, comm);
+        v2::irecv(requests.emplace_back(), b | v2::views::resize, 0, comm);
+        v2::waitall(requests);
+        EXPECT_EQ(a, (std::array<int, 2>{1, 2}));
+        EXPECT_EQ(b, (std::vector<int>{3, 4, 5}));
     }
 }
 

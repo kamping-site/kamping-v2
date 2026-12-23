@@ -46,17 +46,20 @@ auto mrecv(RBuf&& rbuf, probe_result probe, Status&& status = MPI_STATUS_IGNORE)
 ///
 /// Like @ref mrecv, sizes a deferred recv buffer from the probed count before the receive is started. The message is
 /// consumed immediately, so `probe` need not outlive the request; the caller must keep `rbuf` alive and complete
-/// `request`.
-/// @return The buffer (ownership semantics match blocking recv).
+/// `request`, so a temporary that owns its data is rejected.
 template <mpi::experimental::recv_buffer RBuf, mpi::experimental::convertible_to_mpi_handle_ptr<MPI_Request> Request>
-auto imrecv(Request&& request, RBuf&& rbuf, probe_result probe) -> RBuf {
+void imrecv(Request&& request, RBuf&& rbuf, probe_result probe) {
+    static_assert(
+        detail::outlives_call<RBuf>,
+        "a caller-supplied request cannot keep a temporary buffer alive until the operation completes; pass an lvalue "
+        "or a non-owning buffer (e.g. std::span), or leave out the request to get an iresult that owns the buffer"
+    );
     static_assert(
         kamping::v2::supports_matched_probe<std::remove_cvref_t<RBuf>>,
         "This buffer type does not support matched receives (supports_matched_probe is false)."
     );
     kamping::v2::infer(comm_op::mrecv{}, rbuf, std::as_const(probe));
     mpi::experimental::imrecv(rbuf, probe, std::forward<Request>(request));
-    return std::forward<RBuf>(rbuf);
 }
 
 /// @brief Starts a non-blocking receive of the message matched by `probe` into `rbuf` (`MPI_Imrecv`).

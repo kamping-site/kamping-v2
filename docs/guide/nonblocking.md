@@ -53,6 +53,10 @@ for (int i = 0; i < n; ++i) {
 v2::waitall(requests);
 ```
 
+A request has no place to keep a buffer, so these calls return nothing and the buffer has to outlive the operation. They
+accept named buffers, and temporaries that do not own their data, such as a `std::span` or `data | views::resize`. A
+temporary that owns its data does not compile: leave out the request, and the `iresult` keeps the buffer alive.
+
 ## Blocking operations
 
 Blocking operations follow the same ownership model. They return the buffers they were given — a single buffer

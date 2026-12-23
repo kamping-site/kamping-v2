@@ -24,8 +24,8 @@
 namespace kamping::v2 {
 
 /// Starts sending `sbuf` to `dest` with `tag` in the given @ref send_mode, using the caller-supplied `request`
-/// (`MPI_Isend`, `MPI_Ibsend`, `MPI_Issend` or `MPI_Irsend`). The caller must keep `sbuf` alive and complete `request`.
-/// @return The send buffer (owned if passed as rvalue, borrowed otherwise).
+/// (`MPI_Isend`, `MPI_Ibsend`, `MPI_Issend` or `MPI_Irsend`). The caller must keep `sbuf` alive and complete `request`,
+/// so a temporary that owns its data is rejected.
 template <
     is_send_mode                                                  SendMode,
     mpi::experimental::convertible_to_mpi_handle_ptr<MPI_Request> Request,
@@ -33,7 +33,12 @@ template <
     mpi::experimental::destination                                Dest,
     mpi::experimental::message_tag                                Tag,
     mpi::experimental::convertible_to_mpi_handle<MPI_Comm>        Comm>
-auto isend(SendMode&&, Request&& request, SBuf&& sbuf, Dest dest, Tag tag, Comm const& comm) -> SBuf {
+void isend(SendMode&&, Request&& request, SBuf&& sbuf, Dest dest, Tag tag, Comm const& comm) {
+    static_assert(
+        detail::outlives_call<SBuf>,
+        "a caller-supplied request cannot keep a temporary buffer alive until the operation completes; pass an lvalue "
+        "or a non-owning buffer (e.g. std::span), or leave out the request to get an iresult that owns the buffer"
+    );
     using mode_t = std::remove_cvref_t<SendMode>;
     if constexpr (std::same_as<mode_t, send_mode::standard_t>) {
         mpi::experimental::isend(sbuf, std::move(dest), std::move(tag), comm, std::forward<Request>(request));
@@ -44,7 +49,6 @@ auto isend(SendMode&&, Request&& request, SBuf&& sbuf, Dest dest, Tag tag, Comm 
     } else {
         mpi::experimental::irsend(sbuf, std::move(dest), std::move(tag), comm, std::forward<Request>(request));
     }
-    return std::forward<SBuf>(sbuf);
 }
 
 /// Like the overload above, with @ref DEFAULT_SEND_TAG.
@@ -54,8 +58,8 @@ template <
     mpi::experimental::send_buffer                                SBuf,
     mpi::experimental::destination                                Dest,
     mpi::experimental::convertible_to_mpi_handle<MPI_Comm>        Comm>
-auto isend(SendMode&& mode, Request&& request, SBuf&& sbuf, Dest dest, Comm const& comm) -> SBuf {
-    return kamping::v2::isend(
+void isend(SendMode&& mode, Request&& request, SBuf&& sbuf, Dest dest, Comm const& comm) {
+    kamping::v2::isend(
         mode,
         std::forward<Request>(request),
         std::forward<SBuf>(sbuf),
@@ -90,15 +94,15 @@ auto isend(SendMode&& mode, SBuf&& sbuf, Dest dest, Comm const& comm) -> iresult
 }
 
 /// Starts sending `sbuf` to `dest` with `tag` in standard mode, using the caller-supplied `request` (`MPI_Isend`).
-/// @return The send buffer (owned if passed as rvalue, borrowed otherwise).
+/// The caller must keep `sbuf` alive and complete `request`, so a temporary that owns its data is rejected.
 template <
     mpi::experimental::convertible_to_mpi_handle_ptr<MPI_Request> Request,
     mpi::experimental::send_buffer                                SBuf,
     mpi::experimental::destination                                Dest,
     mpi::experimental::message_tag                                Tag,
     mpi::experimental::convertible_to_mpi_handle<MPI_Comm>        Comm>
-auto isend(Request&& request, SBuf&& sbuf, Dest dest, Tag tag, Comm const& comm) -> SBuf {
-    return kamping::v2::isend(
+void isend(Request&& request, SBuf&& sbuf, Dest dest, Tag tag, Comm const& comm) {
+    kamping::v2::isend(
         send_mode::standard,
         std::forward<Request>(request),
         std::forward<SBuf>(sbuf),
@@ -114,8 +118,8 @@ template <
     mpi::experimental::send_buffer                                SBuf,
     mpi::experimental::destination                                Dest,
     mpi::experimental::convertible_to_mpi_handle<MPI_Comm>        Comm>
-auto isend(Request&& request, SBuf&& sbuf, Dest dest, Comm const& comm) -> SBuf {
-    return kamping::v2::isend(
+void isend(Request&& request, SBuf&& sbuf, Dest dest, Comm const& comm) {
+    kamping::v2::isend(
         send_mode::standard,
         std::forward<Request>(request),
         std::forward<SBuf>(sbuf),

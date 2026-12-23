@@ -29,8 +29,8 @@
 namespace kamping::v2 {
 
 /// Starts sending `sbuf` to `dest` with `send_tag` and receiving into `rbuf` from `source` with `recv_tag`, using the
-/// caller-supplied `request` (`MPI_Isendrecv`). The caller must keep both buffers alive and complete `request`.
-/// @return The send and receive buffer (owned if passed as rvalue, borrowed otherwise).
+/// caller-supplied `request` (`MPI_Isendrecv`). The caller must keep both buffers alive and complete `request`,
+/// so a temporary that owns its data is rejected.
 template <
     mpi::experimental::convertible_to_mpi_handle_ptr<MPI_Request> Request,
     mpi::experimental::send_buffer                                SBuf,
@@ -40,7 +40,7 @@ template <
     mpi::experimental::message_tag                                SendTag,
     mpi::experimental::tag                                        RecvTag,
     mpi::experimental::convertible_to_mpi_handle<MPI_Comm>        Comm>
-auto isendrecv(
+void isendrecv(
     Request&&   request,
     SBuf&&      sbuf,
     Dest        dest,
@@ -49,12 +49,21 @@ auto isendrecv(
     Source      source,
     RecvTag     recv_tag,
     Comm const& comm
-) -> result<SBuf, RBuf> {
-    result<SBuf, RBuf> res{std::forward<SBuf>(sbuf), std::forward<RBuf>(rbuf)};
+) {
+    static_assert(
+        detail::outlives_call<SBuf>,
+        "a caller-supplied request cannot keep a temporary buffer alive until the operation completes; pass an lvalue "
+        "or a non-owning buffer (e.g. std::span), or leave out the request to get an iresult that owns the buffer"
+    );
+    static_assert(
+        detail::outlives_call<RBuf>,
+        "a caller-supplied request cannot keep a temporary buffer alive until the operation completes; pass an lvalue "
+        "or a non-owning buffer (e.g. std::span), or leave out the request to get an iresult that owns the buffer"
+    );
     kamping::v2::infer(
         comm_op::sendrecv{},
-        res.send,
-        res.recv,
+        sbuf,
+        rbuf,
         mpi::experimental::to_rank(dest),
         mpi::experimental::to_tag(send_tag),
         mpi::experimental::to_rank(source),
@@ -62,16 +71,15 @@ auto isendrecv(
         mpi::experimental::handle(comm)
     );
     mpi::experimental::isendrecv(
-        res.send,
+        sbuf,
         std::move(dest),
         std::move(send_tag),
-        res.recv,
+        rbuf,
         std::move(source),
         std::move(recv_tag),
         comm,
         std::forward<Request>(request)
     );
-    return res;
 }
 
 /// Like the overload above, sending with @ref DEFAULT_SEND_TAG and receiving with any tag.
@@ -82,9 +90,8 @@ template <
     mpi::experimental::destination                                Dest,
     mpi::experimental::sender                                     Source,
     mpi::experimental::convertible_to_mpi_handle<MPI_Comm>        Comm>
-auto isendrecv(Request&& request, SBuf&& sbuf, Dest dest, RBuf&& rbuf, Source source, Comm const& comm)
-    -> result<SBuf, RBuf> {
-    return kamping::v2::isendrecv(
+void isendrecv(Request&& request, SBuf&& sbuf, Dest dest, RBuf&& rbuf, Source source, Comm const& comm) {
+    kamping::v2::isendrecv(
         std::forward<Request>(request),
         std::forward<SBuf>(sbuf),
         std::move(dest),
@@ -103,8 +110,8 @@ template <
     mpi::experimental::recv_buffer                                RBuf,
     mpi::experimental::destination                                Dest,
     mpi::experimental::convertible_to_mpi_handle<MPI_Comm>        Comm>
-auto isendrecv(Request&& request, SBuf&& sbuf, Dest dest, RBuf&& rbuf, Comm const& comm) -> result<SBuf, RBuf> {
-    return kamping::v2::isendrecv(
+void isendrecv(Request&& request, SBuf&& sbuf, Dest dest, RBuf&& rbuf, Comm const& comm) {
+    kamping::v2::isendrecv(
         std::forward<Request>(request),
         std::forward<SBuf>(sbuf),
         std::move(dest),
