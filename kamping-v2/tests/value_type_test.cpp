@@ -399,7 +399,7 @@ TEST(ValueTypeEndToEndTest, FlattenedIntPairPayloadSurvivesWithAutoPool) {
 
     std::vector<Pair> recv_data;
     kamping::v2::alltoallv(
-        flattened | views::with_auto_pool(pool),
+        std::move(flattened) | views::with_auto_pool(pool),
         recv_data | views::with_auto_pool(pool) | views::auto_recv_v,
         MPI_COMM_WORLD
     );

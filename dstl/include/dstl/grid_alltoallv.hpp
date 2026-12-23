@@ -394,7 +394,7 @@ void route_phase(
             ensure_recv_capacity(rbuf, total_recv);
             kamping::v2::alltoallv(
                 send_data,
-                rbuf | views::with_counts(recv_counts) | views::with_displs(recv_displs),
+                kamping::v2::ref_view(rbuf) | views::with_counts(recv_counts) | views::with_displs(recv_displs),
                 subcomm
             );
         } else {

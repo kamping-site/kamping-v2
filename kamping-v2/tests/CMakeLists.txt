@@ -37,6 +37,10 @@ add_executable(test_v2_umbrella_header umbrella_header_test.cpp)
 target_link_libraries(test_v2_umbrella_header PRIVATE kamping::v2 kamping_v2_warnings GTest::gtest_main GTest::gmock)
 gtest_discover_tests(test_v2_umbrella_header)
 
+add_executable(test_v2_all all_test.cpp)
+target_link_libraries(test_v2_all PRIVATE kamping::v2 kamping_v2_warnings GTest::gtest_main GTest::gmock)
+gtest_discover_tests(test_v2_all)
+
 add_executable(test_v2_view_base_rvalue view_base_rvalue_test.cpp)
 target_link_libraries(test_v2_view_base_rvalue PRIVATE kamping::v2 kamping_v2_warnings GTest::gtest_main GTest::gmock)
 gtest_discover_tests(test_v2_view_base_rvalue)

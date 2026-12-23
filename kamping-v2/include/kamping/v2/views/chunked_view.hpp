@@ -7,10 +7,12 @@
 /// @brief `views::chunked`: a variadic buffer as a range of per-rank chunks, the inverse of `views::flatten_v`.
 
 #include <compare>
+#include <concepts>
 #include <cstddef>
 #include <iterator>
 #include <ranges>
 #include <span>
+#include <type_traits>
 #include <utility>
 
 #include <mpi.h>
@@ -108,7 +110,9 @@ public:
         difference_type     _i    = 0;
     };
 
+    // Leaves copying and moving to the implicit constructors.
     template <typename R>
+        requires(!std::same_as<std::remove_cvref_t<R>, chunked_view>)
     explicit chunked_view(R&& base) : _base(kamping::v2::all(std::forward<R>(base))) {}
 
     /// @return The number of chunks, i.e. the number of ranks the buffer has counts for.

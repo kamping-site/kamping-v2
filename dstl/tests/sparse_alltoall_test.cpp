@@ -492,6 +492,18 @@ TEST_F(SparseAlltoallDefault, IntoBufferWithoutAlgorithmTag) {
     EXPECT_EQ(out, (std::vector<int>{r.prev}));
 }
 
+// Messages are borrowed while they are sent, also if they are views that own their elements.
+TEST_F(SparseAlltoallDefault, MessagesThatAreOwningViews) {
+    using message                 = std::ranges::owning_view<std::vector<int>>; // move-only
+    auto const [r, p, next, prev] = world_ranks();
+    std::vector<std::pair<int, message>> sends;
+    sends.emplace_back(next, message(std::vector<int>{r, r + 1}));
+
+    received_t<int> received;
+    dstl::sparse_alltoall(sends, collect_into(received), 0, MPI_COMM_WORLD);
+    EXPECT_EQ(received, (received_t<int>{{prev, {{prev, prev + 1}}}}));
+}
+
 TEST(SparseAlltoallConcepts, RecvBuffer) {
     static_assert(dstl::sparse_alltoall_recv_buffer<std::vector<int>&>);
     static_assert(

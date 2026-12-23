@@ -113,10 +113,10 @@ TEST(UnderlyingTest, RvalueChainedViewLeavesBorrowedContainerUntouched) {
 }
 
 TEST(UnderlyingTest, RvalueViewOverBorrowedOwningViewLeavesItUntouched) {
-    // The lvalue owning_view is move-only, so it is borrowed via ref_view: the data belongs to `owner`.
+    // The data belongs to `owner`, which is borrowed explicitly.
     owning_view<std::vector<int>> owner{std::vector<int>{1, 2, 3}};
 
-    static_assert(std::same_as<decltype((owner | views::resize).underlying()), std::vector<int>&>);
-    EXPECT_EQ(&(owner | views::resize).underlying(), &owner.base());
+    static_assert(std::same_as<decltype((ref_view(owner) | views::resize).underlying()), std::vector<int>&>);
+    EXPECT_EQ(&(ref_view(owner) | views::resize).underlying(), &owner.base());
     EXPECT_EQ(owner.base(), (std::vector<int>{1, 2, 3}));
 }

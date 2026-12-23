@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include <concepts>
+#include <type_traits>
 #include <utility>
 
 #include <thrust/device_vector.h>
@@ -37,7 +39,9 @@ class thrust_view : public view_interface<thrust_view<Base>> {
     Base _base;
 
 public:
+    // Leaves copying and moving to the implicit constructors.
     template <typename R>
+        requires(!std::same_as<std::remove_cvref_t<R>, thrust_view>)
     explicit thrust_view(R&& base) : _base(kamping::v2::all(std::forward<R>(base))) {}
 
     constexpr Base& base() & noexcept {

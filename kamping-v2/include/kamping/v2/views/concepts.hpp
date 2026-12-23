@@ -4,6 +4,7 @@
 #pragma once
 
 #include <concepts>
+#include <initializer_list>
 #include <ranges>
 #include <type_traits>
 
@@ -11,6 +12,13 @@
 #include <mpi/buffer.hpp>
 
 namespace kamping::v2 {
+
+namespace detail {
+template <typename T>
+inline constexpr bool is_initializer_list = false;
+template <typename T>
+inline constexpr bool is_initializer_list<std::initializer_list<T>> = true;
+} // namespace detail
 
 /// A buffer whose mpi_displs() are guaranteed to be monotonically non-decreasing
 /// (e.g. computed via exclusive_scan). When true, resize_v_view can use the O(1)

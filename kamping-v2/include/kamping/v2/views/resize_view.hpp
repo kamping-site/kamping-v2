@@ -3,8 +3,10 @@
 
 #pragma once
 
+#include <concepts>
 #include <cstddef>
 #include <optional>
+#include <type_traits>
 #include <utility>
 
 #include "kamping/v2/kassert.hpp"
@@ -29,7 +31,9 @@ class resize_view : public view_interface<resize_view<Base>> {
     bool                          _needs_resize = false;
 
 public:
+    // Leaves copying and moving to the implicit constructors.
     template <typename R>
+        requires(!std::same_as<std::remove_cvref_t<R>, resize_view>)
     explicit resize_view(R&& base) : _base(kamping::v2::all(std::forward<R>(base))) {}
 
     constexpr Base& base() & noexcept {

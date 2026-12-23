@@ -236,6 +236,36 @@ TEST(GridAlltoallvTest, DeferredSendBuf_SparseFlattenV) {
     EXPECT_EQ(sorted(recv), sorted(expected));
 }
 
+// Unordered layout: the last phase receives into the buffer as it was passed, here a move-only view and a span.
+TEST(GridAlltoallvTest, UnorderedViewRecvBuffers) {
+    int rank                    = world_rank();
+    int size                    = world_size();
+    auto [data, counts, displs] = build_send(rank, size);
+    std::vector<int> expected   = standard_alltoallv(data, counts, displs);
+
+    dstl::grid_comm<dstl::execution_policy::seq> grid{comm_world()};
+
+    auto res = dstl::grid_alltoallv(
+        data | views::with_counts(counts) | views::with_displs(displs),
+        std::vector<int>{} | views::resize,
+        grid,
+        dstl::layout::unordered{}
+    );
+    std::vector<int> recv = std::move(res.recv).underlying();
+
+    EXPECT_EQ(sorted(recv), sorted(expected));
+
+    std::vector<int>     buf(expected.size());
+    std::span<int> const span(buf);
+    dstl::grid_alltoallv(
+        data | views::with_counts(counts) | views::with_displs(displs),
+        span,
+        grid,
+        dstl::layout::unordered{}
+    );
+    EXPECT_EQ(sorted(buf), sorted(expected));
+}
+
 // Explicit non-default factorizations produce the same result (exercises different k / dims).
 TEST(GridAlltoallvTest, ExplicitFactorizations) {
     int rank                    = world_rank();

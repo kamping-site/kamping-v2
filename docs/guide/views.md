@@ -34,6 +34,20 @@ auto a = v | views::with_type(dt);                 // refers to v
 auto b = std::move(v) | views::with_type(dt);      // owns the vector
 ```
 
+A view is itself copied into the next one, or moved if it is a temporary. A named view that owns its data (or
+counts, displacements, ...) cannot be copied, so say whether to borrow it or to hand it over:
+
+```cpp
+auto buf = std::vector<int>{} | views::resize;     // owns the vector
+v2::recv(buf, source, comm);                       // passing it directly borrows it, as usual
+
+auto c = buf | views::with_type(dt);               // does not compile
+auto d = v2::ref_view(buf) | views::with_type(dt); // refers to buf
+auto e = std::move(buf) | views::with_type(dt);    // takes over the vector
+```
+
+This is the rule of the standard library, where `std::ranges::ref_view` does the same.
+
 This carries through to the results of operations: buffers that were moved in are handed back by value, borrowed
 buffers by reference (see {doc}`nonblocking`).
 

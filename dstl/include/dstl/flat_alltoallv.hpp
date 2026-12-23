@@ -141,8 +141,10 @@ auto alltoallv(SBuf&& sbuf, RBuf&& rbuf, thread_multiple_comm const& fc) -> kamp
     detail::for_each_thread(nthreads_signed, [&](int tid) {
         auto const t = static_cast<std::size_t>(tid);
         mpi::experimental::alltoallv(
-            sbuf | views::with_counts(thread_send_counts[t]) | views::with_displs(thread_send_displs[t]),
-            rbuf | views::with_counts(thread_recv_counts[t]) | views::with_displs(thread_recv_displs[t]),
+            kamping::v2::ref_view(sbuf) | views::with_counts(thread_send_counts[t])
+                | views::with_displs(thread_send_displs[t]),
+            kamping::v2::ref_view(rbuf) | views::with_counts(thread_recv_counts[t])
+                | views::with_displs(thread_recv_displs[t]),
             thread_comms[t]
         );
     });

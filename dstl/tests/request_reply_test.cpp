@@ -159,6 +159,26 @@ TEST(RequestReply, PreSizedOutput) {
     EXPECT_EQ(result, (expected_grouped<int>(reqs, size, reply)));
 }
 
+// A named output is borrowed, whatever kind of view it is.
+TEST(RequestReply, NamedViewOutputs) {
+    int  rank  = world_rank();
+    int  size  = world_size();
+    auto reqs  = build_pairs(rank, size);
+    auto reply = [](int v) {
+        return v + 3;
+    };
+    auto expected = expected_grouped<int>(reqs, size, reply);
+
+    auto owning = std::vector<int>{} | views::resize; // move-only
+    dstl::request_reply(reqs, owning, reply);
+    EXPECT_EQ(owning.underlying(), expected);
+
+    std::vector<int>     result(reqs.size());
+    std::span<int> const span(result);
+    dstl::request_reply(reqs, span, reply);
+    EXPECT_EQ(result, expected);
+}
+
 // The returned (rvalue, owned) output carries the data out.
 TEST(RequestReply, ReturnedOwnedOutput) {
     int  rank  = world_rank();

@@ -4,7 +4,9 @@
 #pragma once
 
 #include <algorithm>
+#include <concepts>
 #include <ranges>
+#include <type_traits>
 #include <utility>
 
 #include "kamping/v2/views/adaptor.hpp"
@@ -33,7 +35,9 @@ class resize_v_view : public view_interface<resize_v_view<Base>> {
     Base _base;
 
 public:
+    // Leaves copying and moving to the implicit constructors.
     template <typename R>
+        requires(!std::same_as<std::remove_cvref_t<R>, resize_v_view>)
     explicit resize_v_view(R&& base) : _base(kamping::v2::all(std::forward<R>(base))) {}
 
     constexpr Base& base() & noexcept {

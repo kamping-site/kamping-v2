@@ -52,6 +52,12 @@ class [[nodiscard]] iresult;
 /// diagnostic and calls `std::terminate()`, instead of releasing a buffer that MPI may still be using.
 template <typename Buf>
 class [[nodiscard]] iresult<Buf> {
+    static_assert(
+        !detail::is_initializer_list<Buf>,
+        "a temporary std::initializer_list does not own its elements, so they are gone before the operation completes; "
+        "pass a std::vector or std::array"
+    );
+
     // Holds the buffer as it was passed, like result<SBuf, RBuf>: a reference for an lvalue, the object itself for an
     // rvalue. Not all_t<Buf>, which copies views, so wait() could not return the caller's object.
     // A struct, because std::unique_ptr cannot hold a reference.
@@ -132,6 +138,12 @@ public:
 /// buffers as a `result`.
 template <typename SBuf, typename RBuf>
 class [[nodiscard]] iresult<SBuf, RBuf> {
+    static_assert(
+        !detail::is_initializer_list<SBuf>,
+        "a temporary std::initializer_list does not own its elements, so they are gone before the operation completes; "
+        "pass a std::vector or std::array"
+    );
+
     std::unique_ptr<result<SBuf, RBuf>> _result;
     // Declared after _result so that it is destroyed first (see the lifetime invariant above).
     mpi::experimental::request _request;

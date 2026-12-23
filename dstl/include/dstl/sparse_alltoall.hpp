@@ -174,7 +174,7 @@ void post_sends(
         kamping::v2::isend(
             mode,
             requests.emplace_back(),
-            message | kamping::v2::views::with_type(type),
+            kamping::v2::ref_view(message) | kamping::v2::views::with_type(type),
             dest,
             tag,
             comm
