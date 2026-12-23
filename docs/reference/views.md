@@ -21,6 +21,15 @@ auto [_, recv] = v2::allgatherv(local, v2::auto_recv_v<int>(), comm);
 std::vector<int>& all = recv.underlying();
 ```
 
+Since a borrowed container comes back as a reference, `auto` copies it. Use `auto&` to refer to your container, or pass
+it with `std::move` to have it moved through the operation:
+
+```cpp
+std::vector<int> buf;
+auto& same  = v2::recv(buf | views::resize, source, comm).underlying();            // no copy, refers to buf
+auto  moved = v2::recv(std::move(buf) | views::resize, source, comm).underlying(); // no copy, buf is moved from
+```
+
 ## Attaching metadata
 
 ```{doxygenview} kamping::v2::views::with_type
