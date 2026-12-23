@@ -9,8 +9,6 @@
 
 #include "kamping/v2/comm_op.hpp"
 #include "kamping/v2/infer.hpp"
-#include "kamping/v2/kassert.hpp"
-#include "kamping/v2/layout_check.hpp"
 #include "kamping/v2/result.hpp"
 #include "mpi/collectives/gatherv.hpp"
 #include "mpi/handle.hpp"
@@ -36,11 +34,6 @@ auto gatherv(SBuf&& sbuf, RBuf&& rbuf, Root root, Comm const& comm) -> result<SB
         res.recv,
         mpi::experimental::to_rank(root),
         mpi::experimental::handle(comm)
-    );
-    KAMPING_V2_ASSERT(
-        !detail::is_root(mpi::experimental::to_rank(root), mpi::experimental::handle(comm))
-            || detail::layout_fits_storage(res.recv, mpi::experimental::handle(comm)),
-        "the counts and displacements of the receive buffer exceed its container"
     );
     mpi::experimental::gatherv(res.send, res.recv, std::move(root), comm);
     return res;

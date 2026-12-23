@@ -9,8 +9,6 @@
 
 #include "kamping/v2/comm_op.hpp"
 #include "kamping/v2/infer.hpp"
-#include "kamping/v2/kassert.hpp"
-#include "kamping/v2/layout_check.hpp"
 #include "kamping/v2/result.hpp"
 #include "kamping/v2/sentinels.hpp"
 #include "mpi/buffer.hpp"
@@ -37,11 +35,6 @@ auto scatterv(SBuf&& sbuf, RBuf&& rbuf, Root root, Comm const& comm) -> result<S
         res.recv,
         mpi::experimental::to_rank(root),
         mpi::experimental::handle(comm)
-    );
-    KAMPING_V2_ASSERT(
-        !detail::is_root(mpi::experimental::to_rank(root), mpi::experimental::handle(comm))
-            || detail::layout_fits_storage(res.send, mpi::experimental::handle(comm)),
-        "the counts and displacements of the send buffer exceed its container"
     );
     mpi::experimental::scatterv(res.send, res.recv, std::move(root), comm);
     return res;

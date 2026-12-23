@@ -9,8 +9,6 @@
 
 #include "kamping/v2/comm_op.hpp"
 #include "kamping/v2/infer.hpp"
-#include "kamping/v2/kassert.hpp"
-#include "kamping/v2/layout_check.hpp"
 #include "kamping/v2/result.hpp"
 #include "mpi/collectives/alltoallv.hpp"
 #include "mpi/handle.hpp"
@@ -29,14 +27,6 @@ template <
 auto alltoallv(SBuf&& sbuf, RBuf&& rbuf, Comm const& comm) -> result<SBuf, RBuf> {
     result<SBuf, RBuf> res{std::forward<SBuf>(sbuf), std::forward<RBuf>(rbuf)};
     kamping::v2::infer(comm_op::alltoallv{}, res.send, res.recv, mpi::experimental::handle(comm));
-    KAMPING_V2_ASSERT(
-        detail::layout_fits_storage(res.send, mpi::experimental::handle(comm)),
-        "the counts and displacements of the send buffer exceed its container"
-    );
-    KAMPING_V2_ASSERT(
-        detail::layout_fits_storage(res.recv, mpi::experimental::handle(comm)),
-        "the counts and displacements of the receive buffer exceed its container"
-    );
     mpi::experimental::alltoallv(res.send, res.recv, comm);
     return res;
 }

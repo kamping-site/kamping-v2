@@ -53,10 +53,6 @@ If the displacements you provide are monotonically non-decreasing, say so with
 `views::with_displs(monotonic, displs)`: a receive buffer can then be sized from the last count and displacement
 alone.
 
-With assertions enabled, the variable-size collectives check that the counts and displacements stay within the
-container, taking the datatype into account. This is only possible for containers such as `std::vector`: a
-`std::span` may be part of a larger array.
-
 `views::flatten_v()` builds a variable-size send buffer from a range of per-rank ranges, and `views::chunked` splits
 a variable-size buffer back into per-rank `std::span`s:
 

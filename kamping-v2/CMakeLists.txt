@@ -50,7 +50,6 @@ target_sources(
               include/kamping/v2/infer.hpp
               include/kamping/v2/info.hpp
               include/kamping/v2/iresult.hpp
-              include/kamping/v2/layout_check.hpp
               include/kamping/v2/ops.hpp
               include/kamping/v2/p2p.hpp
               include/kamping/v2/rank.hpp
