@@ -205,7 +205,7 @@ All views are composable with `|`. They are lazy; metadata is not computed until
 | `views::auto_counts`, `views::auto_counts([resize,] counts)` | Deferred variadic counts buffer; `set_comm_size` / `commit_counts` protocol |
 | `views::serialize` / `views::deserialize<T>()` | Cereal serialization (ecosystem/cereal) |
 
-Ownership semantics follow `std::ranges::all`: an lvalue produces a `ref_view` (borrows); an rvalue produces an `owning_view` (owns). Views are copied, or moved if they are temporaries; a named move-only view (one that owns its data) is rejected, as by `std::views::all`: use `std::move(v)` or `ref_view(v)`. This propagates through the view chain.
+Ownership semantics follow `std::ranges::all`: an lvalue produces a `ref_view` (borrows); an rvalue produces an `owning_view` (owns). Views are copied, or moved if they are temporaries; a named move-only view (one that owns its data, counts, displacements, ...) is rejected, as by `std::views::all`: use `std::move(v)` or `ref_view(v)`. This propagates through the view chain.
 
 ### `infer()` Protocol (`kamping-v2/include/kamping/v2/infer.hpp`)
 

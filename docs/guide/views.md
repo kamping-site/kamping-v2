@@ -34,8 +34,8 @@ auto a = v | views::with_type(dt);                 // refers to v
 auto b = std::move(v) | views::with_type(dt);      // owns the vector
 ```
 
-A view is itself copied into the next one, or moved if it is a temporary. A named view that owns its data cannot be
-copied, so say whether to borrow it or to hand it over:
+A view is itself copied into the next one, or moved if it is a temporary. A named view that owns its data (or
+counts, displacements, ...) cannot be copied, so say whether to borrow it or to hand it over:
 
 ```cpp
 auto buf = std::vector<int>{} | views::resize;     // owns the vector

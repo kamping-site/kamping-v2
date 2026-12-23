@@ -211,3 +211,14 @@ TEST(IresultTest, WaitReturnsStandardViews) {
     irecv_from_self(data | std::views::take(3));
     EXPECT_EQ(data, (std::vector<int>{1, 2, 3}));
 }
+
+TEST(IresultTest, TestReturnsBoolForBorrowedViews) {
+    using kamping::v2::iresult;
+    using borrowing = kamping::v2::resize_view<kamping::v2::ref_view<std::vector<int>>>;
+    static_assert(std::same_as<decltype(std::declval<iresult<borrowing&>&>().test()), bool>);
+    static_assert(std::same_as<decltype(std::declval<iresult<owned_resize_view&>&>().test()), bool>);
+    static_assert(std::same_as<decltype(std::declval<iresult<std::span<int>&>&>().test()), bool>);
+    static_assert(
+        std::same_as<decltype(std::declval<iresult<owned_resize_view>&>().test()), std::optional<owned_resize_view>>
+    );
+}

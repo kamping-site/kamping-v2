@@ -4,11 +4,11 @@
 #pragma once
 
 #include <concepts>
-#include <initializer_list>
 #include <memory>
 #include <type_traits>
 #include <utility>
 
+#include "kamping/v2/views/concepts.hpp"
 #include "kamping/v2/views/view_interface.hpp"
 
 namespace kamping::v2 {
@@ -22,7 +22,11 @@ class ref_view : public view_interface<ref_view<T>> {
     T* r_;
 
 public:
-    constexpr explicit ref_view(T& r) noexcept : r_(std::addressof(r)) {}
+    // A template, so that only an lvalue of the type itself is accepted. A plain `T const&` would also accept what
+    // converts to T, e.g. this ref_view if T is a std::span, and checking that makes the constraints recursive.
+    template <typename U>
+        requires std::is_convertible_v<U*, T*>
+    constexpr explicit ref_view(U& r) noexcept : r_(std::addressof(r)) {}
 
     /// @return The referenced object.
     constexpr T& base() const noexcept {
@@ -30,12 +34,8 @@ public:
     }
 };
 
-namespace detail {
 template <typename T>
-inline constexpr bool is_initializer_list = false;
-template <typename T>
-inline constexpr bool is_initializer_list<std::initializer_list<T>> = true;
-} // namespace detail
+ref_view(T&) -> ref_view<T>;
 
 /// Owning view over an rvalue. Moves the object in and owns it.
 /// Same protocol forwarding as ref_view via view_interface.
@@ -70,13 +70,12 @@ public:
 ///   - any other lvalue → ref_view
 ///   - any other rvalue → owning_view, except std::initializer_list, which is rejected
 ///
-/// A named view that cannot be copied, because it owns its data, is rejected. Pass it with `std::move`, or refer to it
-/// with `ref_view(v)`.
+/// A named view that cannot be copied, because it owns its data (or counts, displacements, ...), is rejected. Pass it
+/// with `std::move`, or refer to it with `ref_view(v)`.
 template <typename R>
     requires(
-        kamping::v2::view<std::remove_cvref_t<R>>
-            ? (!std::is_lvalue_reference_v<R> || std::copy_constructible<std::remove_cvref_t<R>>)
-            : (std::is_lvalue_reference_v<R> || !detail::is_initializer_list<std::remove_cvref_t<R>>)
+        (std::is_lvalue_reference_v<R> && !kamping::v2::view<std::remove_cvref_t<R>>)
+        || (std::constructible_from<std::remove_cvref_t<R>, R> && !detail::is_initializer_list<std::remove_cvref_t<R>>)
     )
 constexpr auto all(R&& r) {
     using T = std::remove_cvref_t<R>;

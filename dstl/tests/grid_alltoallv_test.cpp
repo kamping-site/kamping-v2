@@ -236,8 +236,8 @@ TEST(GridAlltoallvTest, DeferredSendBuf_SparseFlattenV) {
     EXPECT_EQ(sorted(recv), sorted(expected));
 }
 
-// Unordered layout with a receive buffer that owns its data: it is move-only, and the last phase receives into it.
-TEST(GridAlltoallvTest, UnorderedOwnedRecvBuffer) {
+// Unordered layout: the last phase receives into the buffer as it was passed, here a move-only view and a span.
+TEST(GridAlltoallvTest, UnorderedViewRecvBuffers) {
     int rank                    = world_rank();
     int size                    = world_size();
     auto [data, counts, displs] = build_send(rank, size);
@@ -254,6 +254,16 @@ TEST(GridAlltoallvTest, UnorderedOwnedRecvBuffer) {
     std::vector<int> recv = std::move(res.recv).underlying();
 
     EXPECT_EQ(sorted(recv), sorted(expected));
+
+    std::vector<int>     buf(expected.size());
+    std::span<int> const span(buf);
+    dstl::grid_alltoallv(
+        data | views::with_counts(counts) | views::with_displs(displs),
+        span,
+        grid,
+        dstl::layout::unordered{}
+    );
+    EXPECT_EQ(sorted(buf), sorted(expected));
 }
 
 // Explicit non-default factorizations produce the same result (exercises different k / dims).

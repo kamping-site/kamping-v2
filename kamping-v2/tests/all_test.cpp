@@ -4,11 +4,13 @@
 #include <concepts>
 #include <initializer_list>
 #include <ranges>
+#include <span>
 #include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
 
+#include "kamping/v2/buffer.hpp"
 #include "kamping/v2/views.hpp"
 
 namespace views = kamping::v2::views;
@@ -89,4 +91,28 @@ TEST(AllTest, NamedOwningViewIsBorrowedOrMovedExplicitly) {
 
     auto moved = std::move(buf) | views::with_type(MPI_INT);
     EXPECT_EQ(moved.underlying().data(), data);
+}
+
+TEST(AllTest, RejectsNamedViewsThatOwnTheirCounts) {
+    std::vector<int> data{1, 2, 3};
+    auto             view = data | views::with_counts(std::vector<int>{3});
+    static_assert(!accepted_by_all<decltype(view)&>);
+    static_assert(accepted_by_all<decltype(view)>);
+}
+
+TEST(AllTest, RejectsConstRvaluesThatCannotBeMoved) {
+    static_assert(!accepted_by_all<owning_view<std::vector<int>> const>);
+}
+
+TEST(AllTest, RefViewOfConstSpan) {
+    // std::span is constructible from ranges, including ref_view itself.
+    std::vector<int>     data{1, 2, 3};
+    std::span<int> const span(data);
+    auto                 view = ref_view(span) | views::with_type(MPI_INT);
+    EXPECT_EQ(kamping::v2::count(view), 3);
+    EXPECT_EQ(kamping::v2::ptr(view), data.data());
+
+    ref_view<std::vector<int> const> read_only{data};
+    EXPECT_EQ(&read_only.base(), &data);
+    static_assert(!std::constructible_from<ref_view<std::vector<int> const>, std::vector<int>>);
 }
