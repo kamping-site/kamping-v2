@@ -275,7 +275,7 @@ auto request_reply(
         detail::ensure_recv_capacity(result, rev.recv_total());
         kamping::v2::alltoallv(
             reply_send,
-            result | views::with_counts(rev.recv_counts) | views::with_displs(rev.recv_displs),
+            kamping::v2::ref_view(result) | views::with_counts(rev.recv_counts) | views::with_displs(rev.recv_displs),
             c
         );
     }

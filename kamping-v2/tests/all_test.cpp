@@ -66,3 +66,27 @@ TEST(AllTest, CopiesNamedBorrowingViews) {
     decltype(resized) resized_copy(resized);
     EXPECT_EQ(&resized_copy.underlying(), &data);
 }
+
+TEST(AllTest, RejectsNamedMoveOnlyViews) {
+    // As std::views::all: naming a view that owns its data requires std::move or ref_view.
+    using standard = decltype(std::vector<int>{} | std::views::take(2));
+    using resized  = decltype(std::vector<int>{} | views::resize);
+
+    static_assert(!accepted_by_all<standard&>);
+    static_assert(!accepted_by_all<resized&>);
+    static_assert(!accepted_by_all<resized const&>);
+    static_assert(std::same_as<all_t<standard>, standard>);
+    static_assert(std::same_as<all_t<resized>, resized>);
+}
+
+TEST(AllTest, NamedOwningViewIsBorrowedOrMovedExplicitly) {
+    auto  buf  = std::vector<int>{1, 2, 3} | views::resize;
+    auto* data = buf.underlying().data();
+
+    auto borrowed = ref_view(buf) | views::with_type(MPI_INT);
+    EXPECT_EQ(borrowed.underlying().data(), data);
+    EXPECT_EQ(buf.underlying().data(), data);
+
+    auto moved = std::move(buf) | views::with_type(MPI_INT);
+    EXPECT_EQ(moved.underlying().data(), data);
+}

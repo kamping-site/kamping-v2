@@ -65,30 +65,23 @@ public:
     }
 };
 
-/// Wraps a value in the appropriate view, mirroring std::views::all extended for kamping:
-///   - std::ranges::view (span, string_view, …) → copy/move through; no extra wrapping to
-///     avoid libc++ constraint circularity bugs with these types.
-///   - kamping view (derived from view_interface_base, may be owning/non-copyable):
-///       lvalue → ref_view (borrow), rvalue → move through (no wrapping needed).
-///   - any other lvalue                          → ref_view
-///   - any other rvalue                          → owning_view, except std::initializer_list, which is rejected
+/// Wraps a value in the appropriate view. Follows `std::views::all`, extended to non-range buffers:
+///   - view (standard or kamping): a named view is copied, a temporary one is moved.
+///   - any other lvalue → ref_view
+///   - any other rvalue → owning_view, except std::initializer_list, which is rejected
+///
+/// A named view that cannot be copied, because it owns its data, is rejected. Pass it with `std::move`, or refer to it
+/// with `ref_view(v)`.
 template <typename R>
-    requires(std::is_lvalue_reference_v<R> || !detail::is_initializer_list<std::remove_cvref_t<R>>)
+    requires(
+        kamping::v2::view<std::remove_cvref_t<R>>
+            ? (!std::is_lvalue_reference_v<R> || std::copyable<std::remove_cvref_t<R>>)
+            : (std::is_lvalue_reference_v<R> || !detail::is_initializer_list<std::remove_cvref_t<R>>)
+    )
 constexpr auto all(R&& r) {
     using T = std::remove_cvref_t<R>;
-    if constexpr (std::derived_from<T, view_interface_base>) {
-        // Kamping views (checked first — in libc++, view_interface makes them satisfy
-        // std::ranges::view too, so we must intercept them before that branch).
-        // Copyable kamping views (e.g. ref_view): copy/move through, same as std views.
-        // Non-copyable kamping views (e.g. owning_view): lvalue → borrow via ref_view,
-        //   rvalue → move through (no wrapping needed).
-        if constexpr (std::is_lvalue_reference_v<R> && !std::copyable<T>)
-            return ref_view<T>{r};
-        else
-            return std::forward<R>(r);
-    } else if constexpr (std::ranges::view<T>)
-        // std library views (span, string_view, …): lightweight non-owning, always copyable.
-        // Copy/move through without wrapping (avoids libc++ constraint circularity bugs).
+    if constexpr (kamping::v2::view<T>)
+        // No extra wrapping, which would run into constraint circularity bugs in libc++ for standard views.
         return T(std::forward<R>(r));
     else if constexpr (std::is_lvalue_reference_v<R>)
         return ref_view<std::remove_reference_t<R>>{r};
