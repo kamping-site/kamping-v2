@@ -31,14 +31,15 @@ jobs:
           - name: intelmpi, g++
             mpi: intelmpi
             cxx: g++
-          # AddressSanitizer and UndefinedBehaviorSanitizer, with assertions.
-          - name: mpich, clang++, sanitize
-            mpi: mpich
+          # AddressSanitizer and UndefinedBehaviorSanitizer, with assertions. Not with MPICH: with Ubuntu's package, which
+          # uses UCX, programs built with AddressSanitizer crash before main().
+          - name: openmpi, clang++, sanitize
+            mpi: openmpi
             cxx: clang++
             preset: sanitize
           # Assertions without sanitizers. dstl without OpenMP: only the seq execution policy.
-          - name: openmpi, g++, debug, no OpenMP
-            mpi: openmpi
+          - name: mpich, g++, debug, no OpenMP
+            mpi: mpich
             cxx: g++
             preset: debug
             cmake_args: -DKAMPING_V2_ENABLE_OPENMP=OFF
