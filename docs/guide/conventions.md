@@ -29,7 +29,7 @@ Rooted collectives also have a shorthand for non-root processes, without the buf
 the root's counts are deferred.
 
 A request you manage yourself is passed as the *first* argument of a non-blocking operation:
-`v2::isend(request, buf, dest, comm)`. The send mode, if not standard, is also passed first:
+`v2::isend(request, buf, dest, comm)`. Such a call returns nothing. The send mode, if not standard, is also passed first:
 `v2::send(v2::send_mode::sync, buf, dest, comm)`.
 
 ## Why not default arguments?
