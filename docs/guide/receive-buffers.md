@@ -33,6 +33,13 @@ auto [_, all] = v2::allgatherv(mine, v2::auto_recv_v<int>(), comm);
 for (int x : all.underlying()) { ... }
 ```
 
+## Serialization
+
+Types without an MPI datatype, such as a `std::map`, can be sent with the Cereal adapter: `views::serialize`
+serializes an object for sending, and `views::deserialize<T>()` is a deferred receive buffer that deserializes what
+arrives. Because it builds on the same buffer and deferred-buffer concepts, it works with every operation. See
+{doc}`ecosystem`.
+
 ## How the count is obtained
 
 Before calling MPI, every `kamping::v2` operation calls `infer()` with its buffers and the
@@ -60,13 +67,6 @@ resizes `all` once counts and displacements are known. Nothing is allocated or c
 By default, `auto_counts` and `auto_displs` keep their counts and displacements in an owned `std::vector<int>`.
 To reuse your own storage, pass it — `views::auto_counts(counts)`, or `views::auto_counts(resize, counts)` to have
 it resized.
-
-## Serialization
-
-Types without an MPI datatype, such as a `std::map`, can be sent with the Cereal adapter: `views::serialize`
-serializes an object for sending, and `views::deserialize<T>()` is a deferred receive buffer that deserializes what
-arrives. Because it builds on the same buffer and deferred-buffer concepts, it works with every operation. See
-{doc}`ecosystem`.
 
 ## Extending `infer()`
 

@@ -18,31 +18,7 @@ target_link_libraries(my_app PRIVATE kamping::v2)
 ```
 
 To use an ecosystem adapter, set its option before `FetchContent_MakeAvailable`, e.g.
-`set(KAMPING_V2_ENABLE_KOKKOS ON)`, and link its target.
-
-### As an installed package
-
-```bash
-cmake -B build -DCMAKE_BUILD_TYPE=Release -DKAMPING_V2_ENABLE_CEREAL=ON
-cmake --install build --prefix /path/to/prefix
-```
-
-```cmake
-find_package(kamping-v2 REQUIRED COMPONENTS v2 cereal)
-target_link_libraries(my_app PRIVATE kamping::v2 kamping::v2::cereal)
-```
-
-| Component | Target | Contents | Option |
-|-----------|--------|----------|--------|
-| `v2` | `kamping::v2` | KaMPIng-v2 (loads `core`) | |
-| `dstl` | `dstl::dstl` | Distributed algorithms (loads `v2`) | |
-| `cereal` | `kamping::v2::cereal` | Cereal serialization | `KAMPING_V2_ENABLE_CEREAL` |
-| `kokkos` | `kamping::v2::kokkos` | Kokkos views | `KAMPING_V2_ENABLE_KOKKOS` |
-| `thrust` | `kamping::v2::thrust` | Thrust device vectors (CUDA) | `KAMPING_V2_ENABLE_THRUST` |
-| `sycl` | `kamping::v2::sycl` | SYCL buffers (Intel oneAPI DPC++) | `KAMPING_V2_ENABLE_SYCL` |
-
-Adapters are installed if they were enabled when installing. Without `COMPONENTS`, all installed components are
-loaded.
+`set(KAMPING_V2_ENABLE_KOKKOS ON)`, and link its target; the table in {ref}`installed-package` lists them.
 
 ## A first program
 
@@ -108,6 +84,33 @@ v2::allgatherv(mine, all | views::auto_counts | views::auto_displs | views::resi
 ```
 
 See {doc}`../reference/views` for all views.
+
+(installed-package)=
+## Using an installed package
+
+Instead of `FetchContent`, you can install KaMPIng-v2 and find it with CMake:
+
+```bash
+cmake -B build -DCMAKE_BUILD_TYPE=Release -DKAMPING_V2_ENABLE_CEREAL=ON
+cmake --install build --prefix /path/to/prefix
+```
+
+```cmake
+find_package(kamping-v2 REQUIRED COMPONENTS v2 cereal)
+target_link_libraries(my_app PRIVATE kamping::v2 kamping::v2::cereal)
+```
+
+| Component | Target | Contents | Option |
+|-----------|--------|----------|--------|
+| `v2` | `kamping::v2` | KaMPIng-v2 (loads `core`) | |
+| `dstl` | `dstl::dstl` | Distributed algorithms (loads `v2`) | |
+| `cereal` | `kamping::v2::cereal` | Cereal serialization | `KAMPING_V2_ENABLE_CEREAL` |
+| `kokkos` | `kamping::v2::kokkos` | Kokkos views | `KAMPING_V2_ENABLE_KOKKOS` |
+| `thrust` | `kamping::v2::thrust` | Thrust device vectors (CUDA) | `KAMPING_V2_ENABLE_THRUST` |
+| `sycl` | `kamping::v2::sycl` | SYCL buffers (Intel oneAPI DPC++) | `KAMPING_V2_ENABLE_SYCL` |
+
+Adapters are installed if they were enabled when installing. Without `COMPONENTS`, all installed components are
+loaded.
 
 ## Next steps
 
