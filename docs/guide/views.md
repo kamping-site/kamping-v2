@@ -34,20 +34,6 @@ auto a = v | views::with_type(dt);                 // refers to v
 auto b = std::move(v) | views::with_type(dt);      // owns the vector
 ```
 
-A view is itself copied into the next one, or moved if it is a temporary. A named view that owns its data (or
-counts, displacements, ...) cannot be copied, so say whether to borrow it or to hand it over:
-
-```cpp
-auto buf = std::vector<int>{} | views::resize;     // owns the vector
-v2::recv(buf, source, comm);                       // passing it directly borrows it, as usual
-
-auto c = buf | views::with_type(dt);               // does not compile
-auto d = v2::ref_view(buf) | views::with_type(dt); // refers to buf
-auto e = std::move(buf) | views::with_type(dt);    // takes over the vector
-```
-
-This is the rule of the standard library, where `std::ranges::ref_view` does the same.
-
 This carries through to the results of operations: buffers that were moved in are handed back by value, borrowed
 buffers by reference (see {doc}`nonblocking`).
 
@@ -85,3 +71,77 @@ for (auto from_rank : recv | views::chunked) { ... }  // std::spans
 int sum = local;
 v2::allreduce(v2::inplace, views::ref_single(sum), comm);
 ```
+
+## Advanced: named views
+
+The rest of this page only matters if you give a view a name and use it more than once. Pipelines written in the call
+need none of it, and views are cheap enough to make a new one for every call.
+
+### Reusing a view
+
+Like the standard views, a view refers to your data and follows its changes. Some views also store something, as
+`std::views::filter` stores where its first element is. After changing what that came from, make a new view:
+
+| View | Stores | Make a new view after changing |
+|---|---|---|
+| `with_count(n)` | `n` | the number of elements |
+| `auto_displs` | the displacements | the counts |
+| `resize` | the count of the last receive | the size of the container |
+| `serialize`, `kokkos` | a copy of the data to send | the content |
+
+Receiving through a view updates what it stores. `resize` is meant for one receive, like `std::back_inserter` for one
+algorithm:
+
+```cpp
+auto view = buf | views::resize;
+v2::recv(view, source, comm);           // receives 3 elements
+buf.assign(5, 0);
+v2::send(view, dest, comm);             // wrong: the count is still 3
+v2::send(buf, dest, comm);              // sends 5 elements
+```
+
+Sending fewer elements than the container holds is valid in MPI, so neither MPI nor KaMPIng-v2 reports such an old
+count.
+
+A named view is useful to send the same data several times. This serializes `object` once:
+
+```cpp
+auto message = object | views::serialize;
+for (int dest: neighbors) {
+    v2::send(message, dest, comm);
+}
+```
+
+### Avoiding allocations in a loop
+
+A new view per call does not have to allocate: `auto_displs` can store the displacements in a container of yours.
+
+```cpp
+std::vector<int> displs;
+for (...) {
+    // ... change data and counts ...
+    v2::alltoallv(data | views::with_counts(counts) | views::auto_displs(v2::resize, displs), recv, comm);
+}
+```
+
+### Extending a named view
+
+A view is itself copied into the next one, or moved if it is a temporary. A named view that owns its data (or
+counts, displacements, ...) cannot be copied, so say whether to borrow it or to hand it over:
+
+```cpp
+auto buf = std::vector<int>{} | views::resize;     // owns the vector
+v2::recv(buf, source, comm);                       // passing it directly borrows it, as usual
+
+auto c = buf | views::with_type(dt);               // does not compile
+auto d = v2::ref_view(buf) | views::with_type(dt); // refers to buf
+auto e = std::move(buf) | views::with_type(dt);    // takes over the vector
+```
+
+This is the rule of the standard library, where `std::ranges::ref_view` does the same.
+
+### Sharing a view between threads
+
+`auto_displs`, `flatten_v`, `serialize` and `kokkos` compute on first use, even if the view is `const`. Do not let
+several threads use such a view for the first time at once. Call `v2::materialize(buf)` before starting the threads;
+afterwards, using the view only reads it.

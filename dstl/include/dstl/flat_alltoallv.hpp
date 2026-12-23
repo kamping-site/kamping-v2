@@ -121,10 +121,8 @@ auto alltoallv(SBuf&& sbuf, RBuf&& rbuf, thread_multiple_comm const& fc) -> kamp
         }
         rbuf.commit_counts();
     }
-    // Materialize up front: triggers resizing / lazy recv-displ computation. Must happen here rather
-    // than inside the alltoallv via infer, where multiple threads would race on it. For a non-deferred
-    // buffer this is a no-op; a buffer that lazily computes recv displacements is also not deferred, so
-    // it would otherwise only be materialized inside the threaded alltoallv.
+    // Before the threads share the buffers: resizes the recv buffer and computes what views do on first access.
+    kamping::v2::materialize(sbuf);
     kamping::v2::materialize(rbuf);
     // Per-thread recv displacements: within each source's block the threads' contributions are laid
     // out in thread order, so the source's block ends up contiguous and in its original element order.

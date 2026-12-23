@@ -55,7 +55,8 @@ you. Code that provides all counts itself pays nothing: the deferred-buffer code
 Deferred buffers are views, so they compose with the others. In
 `all | views::auto_counts | views::auto_displs | views::resize_v`, only `auto_counts` is deferred: `infer()` fills
 in its counts through the count exchange. `auto_displs` then computes the displacements from them, and `resize_v`
-resizes `all` once counts and displacements are known. Nothing is allocated or computed before that.
+resizes `all` once counts and displacements are known. Nothing is allocated or computed before that. Without
+`resize_v`, `all` has to be large enough already: as in MPI, the size is not checked.
 
 By default, `auto_counts` and `auto_displs` keep their counts and displacements in an owned `std::vector<int>`.
 To reuse your own storage, pass it — `views::auto_counts(counts)`, or `views::auto_counts(resize, counts)` to have
