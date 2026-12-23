@@ -344,14 +344,15 @@ struct KAMPING_V2_EMPTY_BASES view_interface : public view_interface_base,
     constexpr decltype(auto) underlying() &&
         requires detail::has_base<Derived>
     {
+        using base_type = std::remove_cvref_t<decltype(derived().base())>;
         if constexpr (detail::is_ref_view<Derived>) {
             // The container belongs to someone else and outlives this view: do not move from it.
             return derived().underlying();
-        } else if constexpr (std::derived_from<std::remove_cvref_t<decltype(derived().base())>, view_interface_base>) {
+        } else if constexpr (std::derived_from<base_type, view_interface_base>) {
             return std::move(derived().base()).underlying();
         } else {
             // By value: a reference would point into this expiring view.
-            return std::remove_cvref_t<decltype(derived().base())>(std::move(derived().base()));
+            return base_type(std::move(derived().base()));
         }
     }
 };
