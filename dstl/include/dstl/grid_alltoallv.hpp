@@ -4,6 +4,7 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <concepts>
 #include <cstddef>
 #include <iterator>
@@ -29,6 +30,7 @@
 #include "kamping/v2/collectives/alltoall.hpp"
 #include "kamping/v2/collectives/alltoallv.hpp"
 #include "kamping/v2/comm.hpp"
+#include "kamping/v2/instrumentation.hpp"
 #include "kamping/v2/kassert.hpp"
 #include "kamping/v2/result.hpp"
 #include "kamping/v2/views.hpp"
@@ -101,6 +103,24 @@ concept grid_recv_buffer = std::ranges::contiguous_range<RBuf>
 
 namespace detail {
 
+/// The instrumentation region of the phase that routes along dimension `dim`. The number is the dimension, i.e. that of
+/// `grid_comm::subcomm(dim)`, not the position of the phase in the routing order. Region names have to outlive the
+/// region, hence a table; grids with more dimensions share the last name.
+constexpr char const* phase_region_name(std::size_t dim) noexcept {
+    constexpr std::array names{
+        "dstl.phase_0",
+        "dstl.phase_1",
+        "dstl.phase_2",
+        "dstl.phase_3",
+        "dstl.phase_4",
+        "dstl.phase_5",
+        "dstl.phase_6",
+        "dstl.phase_7",
+        "dstl.phase_8+"
+    };
+    return names[std::min(dim, names.size() - 1)];
+}
+
 /// State carried between phases of the grid routing.
 /// `data` holds the elements ordered by *remaining destination index*; `dest_counts[t]` is the number
 /// of elements whose remaining destination index is t (the current level of the radix count-tree).
@@ -138,6 +158,7 @@ template <typename T, bool Parallel, typename RBuf>
 void reorder_by_source_rank(
     RBuf& rbuf, std::span<T const> recv_data, std::span<int const> recv_source_rank, int global_size
 ) {
+    KAMPING_V2_REGION("dstl.reorder_by_source");
     auto const     total_recv = static_cast<int>(recv_data.size());
     chunking const chunks{Parallel, static_cast<std::ptrdiff_t>(total_recv)};
 
@@ -210,6 +231,7 @@ void rebin(
     std::size_t               next_subtree_size,
     int                       total_recv
 ) {
+    KAMPING_V2_REGION("dstl.rebin");
     std::size_t const subtree_size = static_cast<std::size_t>(subcomm_size) * next_subtree_size;
 
     std::vector<int> next_dest_counts(next_subtree_size, 0);
@@ -407,11 +429,14 @@ void route_phase(
                 subcomm
             );
             uninit_vector<int> recv_source_rank(static_cast<std::size_t>(total_recv));
-            kamping::v2::alltoallv(
-                state.source_rank | views::with_counts(send_counts) | views::with_displs(send_displs),
-                recv_source_rank | views::with_counts(recv_counts) | views::with_displs(recv_displs),
-                subcomm
-            );
+            {
+                KAMPING_V2_REGION("dstl.source_labels");
+                kamping::v2::alltoallv(
+                    state.source_rank | views::with_counts(send_counts) | views::with_displs(send_displs),
+                    recv_source_rank | views::with_counts(recv_counts) | views::with_displs(recv_displs),
+                    subcomm
+                );
+            }
             reorder_by_source_rank<T, ParallelRebin>(
                 rbuf,
                 std::span<T const>{recv_data},
@@ -432,6 +457,7 @@ void route_phase(
     );
     uninit_vector<int> recv_source_rank;
     if constexpr (Ordered) {
+        KAMPING_V2_REGION("dstl.source_labels");
         recv_source_rank.resize(static_cast<std::size_t>(total_recv));
         kamping::v2::alltoallv(
             state.source_rank | views::with_counts(send_counts) | views::with_displs(send_displs),
@@ -491,6 +517,7 @@ template <
                  || std::indirectly_copyable<std::ranges::iterator_t<SBuf>, std::ranges::iterator_t<RBuf>>)
 auto grid_alltoallv(SBuf&& sbuf, RBuf&& rbuf, grid_comm<Exec> const& grid, [[maybe_unused]] Order order = {})
     -> kamping::v2::result<SBuf, RBuf> {
+    KAMPING_V2_REGION("dstl.grid_alltoallv");
     using T                 = std::ranges::range_value_t<SBuf>; // send element type; the staging is in T
     constexpr bool ordered  = std::is_same_v<Order, layout::ordered_by_source>;
     constexpr bool parallel = !std::is_same_v<Exec, execution_policy::seq>;
@@ -531,8 +558,9 @@ auto grid_alltoallv(SBuf&& sbuf, RBuf&& rbuf, grid_comm<Exec> const& grid, [[may
     for (std::size_t d = 0; d < p; ++d) {
         total_send += send_counts[d];
     }
-    state.data.resize(static_cast<std::size_t>(total_send));
     {
+        KAMPING_V2_REGION("dstl.pack");
+        state.data.resize(static_cast<std::size_t>(total_send));
         int write = 0;
         for (std::size_t d = 0; d < p; ++d) {
             int const cnt = send_counts[d];
@@ -550,6 +578,7 @@ auto grid_alltoallv(SBuf&& sbuf, RBuf&& rbuf, grid_comm<Exec> const& grid, [[may
     // routed result straight into it (D8) — there is no separate post-loop sizing or copy.
     auto const num_dims = grid.num_dims();
     for (std::size_t i = 0; i < num_dims; ++i) {
+        KAMPING_V2_REGION(detail::phase_region_name(i));
         detail::route_phase<T, ordered, parallel>(
             state,
             grid.dim_size(i),

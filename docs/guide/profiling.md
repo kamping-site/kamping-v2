@@ -70,6 +70,29 @@ A few things to know when interpreting the numbers:
   `kamping.flatten` is then nested in `kamping.count_exchange`.
 - Barriers and probes that you call yourself have no region: they are a single MPI call, which the tool already sees.
 
+## Regions of dstl
+
+`dstl::grid_alltoallv` reports its steps in the same way. On a two-dimensional grid with `layout::ordered_by_source`:
+
+```text
+dstl.grid_alltoallv
+  dstl.pack                 copying the send data into routing order
+  dstl.phase_0              routing along dimension 0, the most remote one
+    kamping.alltoall        exchanging the counts
+    kamping.alltoallv       exchanging the data
+    dstl.source_labels      exchanging the source of each element
+    dstl.rebin              regrouping the data for the next phase
+  dstl.phase_1              routing along dimension 1
+    kamping.alltoall
+    kamping.alltoallv
+    dstl.source_labels
+    dstl.reorder_by_source  sorting the elements by source
+```
+
+The number of a phase is its dimension, so `dstl.phase_0` communicates on `grid.subcomm(0)`; dimensions from 8 on share
+`dstl.phase_8+`. With `layout::unordered`, `dstl.source_labels` and `dstl.reorder_by_source` do not occur, so comparing
+the two shows what ordering costs. The other dstl algorithms have no regions of their own yet.
+
 ## Reference
 
 ```{doxygentypedef} kamping::v2::instrumentation::hook
