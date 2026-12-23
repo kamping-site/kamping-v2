@@ -30,11 +30,30 @@ Because of the third step, all contiguous standard containers and views of built
 `std::vector`, `std::array`, `std::span`, `std::string`, and views such as `std::views::take(n)` that keep the
 range contiguous.
 
+## Variable-size buffers
+
+Collectives with a different element count per process, such as `gatherv` or `alltoallv`, additionally need
+per-rank counts and displacements. Since these belong to the buffer's memory layout, they are part of the buffer
+rather than separate arguments: a *variable-size buffer* ({cpp:concept}`kamping::v2::data_buffer_v`) also provides
+`counts()` and `displs()`, each a contiguous range of `int`. It does not need a scalar `count()`.
+
+Standard containers carry no per-rank information, so you attach it with views:
+
+```cpp
+std::vector<double> data = ...;
+std::vector<int> counts = ...;   // counts[i] elements go to rank i
+auto send = data | views::with_counts(counts) | views::auto_displs;
+v2::alltoallv(send, v2::auto_recv_v<double>(), comm);
+```
+
+`auto_displs` computes the displacements from the counts. See {doc}`views` for the views, and
+{doc}`receive-buffers` for receive buffers that obtain their counts from the other processes.
+
 ## Making your own types buffers
 
-The three steps apply per accessor, so you only provide what cannot be derived. A `thrust::device_vector` is a
-sized range of a builtin type, so `count()` and `type()` work already; only its pointer needs a specialization,
-because `data()` returns a `thrust::device_ptr` rather than a raw pointer:
+The three lookup steps above apply per accessor, so you only provide what cannot be derived. A
+`thrust::device_vector` is a sized range of a builtin type, so `count()` and `type()` work already; only its
+pointer needs a specialization, because `data()` returns a `thrust::device_ptr` rather than a raw pointer:
 
 ```cpp
 template <typename T, typename Alloc>
@@ -66,22 +85,3 @@ struct particle_block {
 The traits are not limited to ranges. A `type()` that returns a derived datatype describes non-contiguous memory,
 and a buffer may even point to `MPI_BOTTOM` with absolute addresses in its datatype. For device memory you
 allocate yourself, e.g. with `cudaMalloc`, no customization is needed at all: wrap it in a `std::span`.
-
-## Variable-size buffers
-
-Collectives with a different element count per process, such as `gatherv` or `alltoallv`, additionally need
-per-rank counts and displacements. Since these belong to the buffer's memory layout, they are part of the buffer
-rather than separate arguments: a *variable-size buffer* ({cpp:concept}`kamping::v2::data_buffer_v`) also provides
-`counts()` and `displs()`, each a contiguous range of `int`. It does not need a scalar `count()`.
-
-Standard containers carry no per-rank information, so you attach it with views:
-
-```cpp
-std::vector<double> data = ...;
-std::vector<int> counts = ...;   // counts[i] elements go to rank i
-auto send = data | views::with_counts(counts) | views::auto_displs;
-v2::alltoallv(send, v2::auto_recv_v<double>(), comm);
-```
-
-`auto_displs` computes the displacements from the counts. See {doc}`views` for the views, and
-{doc}`receive-buffers` for receive buffers that obtain their counts from the other processes.
