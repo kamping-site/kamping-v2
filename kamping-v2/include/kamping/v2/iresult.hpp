@@ -11,7 +11,6 @@
 #include <mpi.h>
 
 #include "kamping/v2/result.hpp"
-#include "kamping/v2/views/all.hpp"
 #include "kamping/v2/views/concepts.hpp"
 #include "mpi/handle.hpp"
 #include "mpi/request.hpp"
@@ -53,35 +52,27 @@ class [[nodiscard]] iresult;
 /// diagnostic and calls `std::terminate()`, instead of releasing a buffer that MPI may still be using.
 template <typename Buf>
 class [[nodiscard]] iresult<Buf> {
-    using view_t = kamping::v2::all_t<Buf>;
+    // Holds the buffer as it was passed, like result<SBuf, RBuf>: a reference for an lvalue, the object itself for an
+    // rvalue. Not all_t<Buf>, which copies views, so wait() could not return the caller's object.
+    // A struct, because std::unique_ptr cannot hold a reference.
+    struct holder {
+        Buf buf;
+    };
 
-    std::unique_ptr<view_t> _view;
-    // Declared after _view so that it is destroyed first (see the lifetime invariant above).
+    // On the heap, so that the buffer stays in place when the iresult is moved.
+    std::unique_ptr<holder> _holder;
+    // Declared after _holder so that it is destroyed first (see the lifetime invariant above).
     mpi::experimental::request _request;
 
-    // Returns the buffer with correct ownership semantics:
-    //   - lvalue Buf (T&):           ref_view<T> stored → base() → T&
-    //   - non-view rvalue Buf (T):   owning_view<T> stored → move(*_view).base() → T&&
-    //   - view rvalue Buf (View):    view stored as-is → move(*_view) → View&&
-    decltype(auto) extract_buf() {
-        if constexpr (std::is_lvalue_reference_v<Buf>) {
-            return _view->base();
-        } else if constexpr (std::derived_from<std::remove_cvref_t<Buf>, kamping::v2::view_interface_base>) {
-            return std::move(*_view);
-        } else {
-            return std::move(*_view).base();
-        }
-    }
-
 public:
-    explicit iresult(Buf&& buf) : _view(std::make_unique<view_t>(kamping::v2::all(std::forward<Buf>(buf)))) {}
+    explicit iresult(Buf&& buf) : _holder(std::make_unique<holder>(std::forward<Buf>(buf))) {}
 
     iresult(iresult&&) noexcept = default;
 
     /// Takes over `other`'s operation and buffer. Terminates if this iresult's operation is still active.
     iresult& operator=(iresult&& other) noexcept {
         iresult tmp(std::move(other));
-        std::swap(_view, tmp._view);
+        std::swap(_holder, tmp._holder);
         std::swap(_request, tmp._request);
         return *this; // tmp's destructor checks the old request, then releases the old buffer
     }
@@ -91,14 +82,14 @@ public:
         return _request.mpi_handle_ptr();
     }
 
-    /// @internal The view of the buffer, to issue the MPI call that fills in the request.
-    view_t& view() {
-        return *_view;
+    /// @internal The buffer, to issue the MPI call that fills in the request.
+    auto& view() {
+        return _holder->buf;
     }
 
-    /// @internal The view of the buffer.
-    view_t const& view() const {
-        return *_view;
+    /// @internal The buffer.
+    auto const& view() const {
+        return _holder->buf;
     }
 
     // ── Completion ───────────────────────────────────────────────────────────
@@ -108,9 +99,9 @@ public:
     ///
     /// @param status Optional: filled with the status of the operation. Defaults to `MPI_STATUS_IGNORE`.
     template <mpi::experimental::convertible_to_mpi_handle_ptr<MPI_Status> Status = MPI_Status*>
-    decltype(auto) wait(Status&& status = MPI_STATUS_IGNORE) {
+    Buf wait(Status&& status = MPI_STATUS_IGNORE) {
         _request.wait(std::forward<Status>(status));
-        return extract_buf();
+        return std::forward<Buf>(_holder->buf);
     }
 
     /// Checks whether the operation has completed, without blocking.
@@ -124,13 +115,12 @@ public:
     template <mpi::experimental::convertible_to_mpi_handle_ptr<MPI_Status> Status = MPI_Status*>
     auto test(Status&& status = MPI_STATUS_IGNORE) {
         bool const done = _request.test(std::forward<Status>(status));
-        if constexpr (kamping::v2::borrowed_buffer<view_t>) {
+        if constexpr (std::is_lvalue_reference_v<Buf> || kamping::v2::borrowed_buffer<Buf>) {
             return done;
         } else {
-            using value_t = std::remove_reference_t<decltype(extract_buf())>;
             if (done)
-                return std::optional<value_t>{extract_buf()};
-            return std::optional<value_t>{std::nullopt};
+                return std::optional<Buf>{std::move(_holder->buf)};
+            return std::optional<Buf>{std::nullopt};
         }
     }
 };

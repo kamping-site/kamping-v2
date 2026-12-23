@@ -92,4 +92,7 @@ using all_t = decltype(all(std::declval<R>()));
 template <typename T>
 inline constexpr bool enable_borrowed_buffer<ref_view<T>> = true;
 
+template <typename T>
+inline constexpr bool detail::is_ref_view<ref_view<T>> = true;
+
 } // namespace kamping::v2

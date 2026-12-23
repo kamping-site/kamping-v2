@@ -11,13 +11,23 @@ Views are lazy: composing them allocates and computes nothing, and their metadat
 
 Operations return the buffers they were given, so a buffer passed through views comes back as a view. Every view
 has {cpp:func}`underlying() <kamping::v2::view_interface::underlying>`, which returns the container at the bottom of
-the chain: moved out of an rvalue, by reference from an lvalue.
+the chain. On an lvalue it returns a reference. On an rvalue it moves out a container that the view owns, and returns a
+reference to a borrowed one, so your own container is never emptied.
 
 ```cpp
 std::vector<int> data = v2::recv(std::vector<int>{} | views::resize, source, comm).underlying();
 
 auto [_, recv] = v2::allgatherv(local, v2::auto_recv_v<int>(), comm);
 std::vector<int>& all = recv.underlying();
+```
+
+Since a borrowed container comes back as a reference, `auto` copies it. Use `auto&` to refer to your container, or pass
+it with `std::move` to have it moved through the operation:
+
+```cpp
+std::vector<int> buf;
+auto& same  = v2::recv(buf | views::resize, source, comm).underlying();            // no copy, refers to buf
+auto  moved = v2::recv(std::move(buf) | views::resize, source, comm).underlying(); // no copy, buf is moved from
 ```
 
 ## Attaching metadata
