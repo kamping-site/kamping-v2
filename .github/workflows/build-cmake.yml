@@ -31,15 +31,17 @@ jobs:
           - name: intelmpi, g++
             mpi: intelmpi
             cxx: g++
-          # AddressSanitizer and UndefinedBehaviorSanitizer, with assertions. Not with MPICH: with Ubuntu's package, which
-          # uses UCX, programs built with AddressSanitizer crash before main().
-          - name: openmpi, clang++, sanitize
-            mpi: openmpi
+          # AddressSanitizer and UndefinedBehaviorSanitizer, with assertions. MPI_CXX_COMPILE_OPTIONS replaces the options
+          # that CMake takes from Ubuntu's mpicxx, `-flto=auto -ffat-lto-objects`: Clang 18 generates broken
+          # AddressSanitizer code with them, which crashes before main(). An empty value would be ignored.
+          - name: mpich, clang++, sanitize
+            mpi: mpich
             cxx: clang++
             preset: sanitize
+            cmake_args: -DMPI_CXX_COMPILE_OPTIONS=-fno-lto
           # Assertions without sanitizers. dstl without OpenMP: only the seq execution policy.
-          - name: mpich, g++, debug, no OpenMP
-            mpi: mpich
+          - name: openmpi, g++, debug, no OpenMP
+            mpi: openmpi
             cxx: g++
             preset: debug
             cmake_args: -DKAMPING_V2_ENABLE_OPENMP=OFF
