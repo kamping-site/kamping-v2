@@ -51,6 +51,58 @@ This is the rule of the standard library, where `std::ranges::ref_view` does the
 This carries through to the results of operations: buffers that were moved in are handed back by value, borrowed
 buffers by reference (see {doc}`nonblocking`).
 
+## Reusing a view
+
+Like the standard views, a view refers to your data and follows its changes. Some views also store something, as
+`std::views::filter` stores where its first element is. After changing what that came from, make a new view:
+
+| View | Stores | Make a new view after changing |
+|---|---|---|
+| `with_count(n)` | `n` | the number of elements |
+| `auto_displs` | the displacements | the counts |
+| `resize` | the count of the last receive | the size of the container |
+| `serialize`, `kokkos` | a copy of the data to send | the content |
+
+Receiving through a view updates what it stores.
+
+The simplest way to follow this rule is to write the pipeline in the call. Views are cheap to make, and with your own
+container for the displacements, nothing is allocated again:
+
+```cpp
+std::vector<int> displs;
+for (...) {
+    // ... change data and counts ...
+    v2::alltoallv(data | views::with_counts(counts) | views::auto_displs(v2::resize, displs), recv, comm);
+}
+```
+
+This matters most for `resize`, which is meant for one receive, like `std::back_inserter` for one algorithm:
+
+```cpp
+auto view = buf | views::resize;
+v2::recv(view, source, comm);           // receives 3 elements
+buf.assign(5, 0);
+v2::send(view, dest, comm);             // wrong: the count is still 3
+v2::send(buf, dest, comm);              // sends 5 elements
+```
+
+Sending fewer elements than the container holds is valid in MPI, so neither MPI nor KaMPIng-v2 reports such an old count.
+
+A named view is useful to send the same data several times. This serializes `object` once:
+
+```cpp
+auto message = object | views::serialize;
+for (int dest: neighbors) {
+    v2::send(message, dest, comm);
+}
+```
+
+### Threads
+
+`auto_displs`, `flatten_v`, `serialize` and `kokkos` compute on first use, even if the view is `const`. Do not let
+several threads use such a view for the first time at once. Call `v2::materialize(buf)` before starting the threads;
+afterwards, using the view only reads it.
+
 ## Attaching per-rank counts and displacements
 
 For variable-size collectives, `with_counts` and `with_displs` attach existing counts and displacements, and
@@ -66,6 +118,10 @@ auto b = data | views::with_counts(counts) | views::auto_displs;
 If the displacements you provide are monotonically non-decreasing, say so with
 `views::with_displs(monotonic, displs)`: a receive buffer can then be sized from the last count and displacement
 alone.
+
+With assertions enabled, the variable-size collectives check that the counts and displacements stay within the container,
+taking the datatype into account. This is only possible for containers such as `std::vector`: a `std::span` may be part of
+a larger array.
 
 `views::flatten_v()` builds a variable-size send buffer from a range of per-rank ranges, and `views::chunked` splits
 a variable-size buffer back into per-rank `std::span`s:
