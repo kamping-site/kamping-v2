@@ -65,7 +65,7 @@ class [[nodiscard]] iresult<Buf> {
     mpi::experimental::request _request;
 
 public:
-    explicit iresult(Buf&& buf) : _holder(new holder{std::forward<Buf>(buf)}) {}
+    explicit iresult(Buf&& buf) : _holder(std::make_unique<holder>(std::forward<Buf>(buf))) {}
 
     iresult(iresult&&) noexcept = default;
 
