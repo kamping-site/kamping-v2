@@ -130,7 +130,8 @@ public:
 
     /// Counts one message to `dest` (within the epoch).
     void add_message(int dest) {
-        std::int64_t const one = 1;
+        // Static, since MPI may read the origin buffer until the epoch is closed.
+        static constexpr std::int64_t one = 1;
         int err = MPI_Accumulate(&one, 1, MPI_INT64_T, dest, 0, 1, MPI_INT64_T, MPI_SUM, kamping::v2::handle(_win));
         if (err != MPI_SUCCESS) {
             throw kamping::v2::mpi_error(err);
