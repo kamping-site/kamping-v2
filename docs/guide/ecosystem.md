@@ -26,6 +26,15 @@ Kokkos::View<int*> rv("recv", 0);
 v2::recv(rv | views::kokkos | views::resize, source, comm);  // resized to fit
 ```
 
+A named view is referred to, so it has to outlive a non-blocking operation. A temporary one, such as the result of
+`Kokkos::subview`, is moved into the buffer. Data received into a non-contiguous view is unpacked when you call
+`unwrap()` on the returned buffer:
+
+```cpp
+auto pending = v2::irecv(Kokkos::subview(matrix, Kokkos::ALL(), col) | views::kokkos, source, comm);
+pending.wait().unwrap();  // copies the data into the column of matrix
+```
+
 With `KAMPING_V2_ENABLE_KOKKOS_COMM`, the adapter uses KokkosComm for packing.
 
 ## Thrust

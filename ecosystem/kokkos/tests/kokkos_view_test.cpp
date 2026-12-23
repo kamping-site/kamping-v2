@@ -2,18 +2,22 @@
 // SPDX-License-Identifier: BSL-1.0
 
 #include <cstddef>
+#include <utility>
 #include <vector>
 
 #include <Kokkos_Core.hpp>
 #include <gtest/gtest.h>
 #include <mpi.h>
 
+#include "kamping/v2/buffer.hpp"
 #include "kamping/v2/collectives/alltoallv.hpp"
 #include "kamping/v2/ecosystem/kokkos.hpp"
+#include "kamping/v2/p2p/irecv.hpp"
 #include "kamping/v2/p2p/recv.hpp"
 #include "kamping/v2/p2p/send.hpp"
 #include "kamping/v2/views/auto_counts_view.hpp"
 #include "kamping/v2/views/auto_displs_view.hpp"
+#include "kamping/v2/views/resize_view.hpp"
 #include "kamping/v2/views/with_counts_view.hpp"
 
 TEST(KokkosView, SendRecv) {
@@ -83,6 +87,82 @@ TEST(KokkosView, SendRecvAutoView) {
             EXPECT_EQ(host(i), 200 + static_cast<int>(i));
     }
 }
+
+// The guide's example: resizing is visible in the caller's view, not only in the returned buffer.
+TEST(KokkosView, ResizesNamedView) {
+    int rank, size;
+    MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+    MPI_Comm_size(MPI_COMM_WORLD, &size);
+    if (size < 2)
+        GTEST_SKIP();
+
+    if (!Kokkos::is_initialized()) {
+        Kokkos::initialize();
+    }
+
+    if (rank == 0) {
+        std::vector<int> const data{1, 2, 3, 4};
+        kamping::v2::send(data, 1, 2, MPI_COMM_WORLD);
+        kamping::v2::send(data, 1, 2, MPI_COMM_WORLD);
+    } else if (rank == 1) {
+        for (std::size_t initial_size: {0u, 7u}) {
+            Kokkos::View<int*> rv("recv", initial_size);
+            kamping::v2::recv(rv | kamping::v2::views::kokkos | kamping::v2::views::resize, 0, 2, MPI_COMM_WORLD);
+
+            ASSERT_EQ(rv.extent(0), 4u);
+            auto host = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace{}, rv);
+            for (std::size_t i = 0; i < 4; ++i)
+                EXPECT_EQ(host(i), static_cast<int>(i) + 1);
+        }
+    }
+}
+
+// A temporary subview is owned by the pending operation, so it need not outlive the statement.
+TEST(KokkosView, IrecvIntoTemporarySubviews) {
+    int rank, size;
+    MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+    MPI_Comm_size(MPI_COMM_WORLD, &size);
+    if (size < 2)
+        GTEST_SKIP();
+
+    if (!Kokkos::is_initialized()) {
+        Kokkos::initialize();
+    }
+
+    if (rank == 0) {
+        for (int col = 0; col < 3; ++col)
+            kamping::v2::send(std::vector<int>{10 * col, 10 * col + 1}, 1, col, MPI_COMM_WORLD);
+    } else if (rank == 1) {
+        // Columns of a LayoutRight matrix are not contiguous.
+        Kokkos::View<int**, Kokkos::LayoutRight> matrix("matrix", 2, 3);
+        auto                                     start = [&](int col) {
+            return kamping::v2::irecv(
+                Kokkos::subview(matrix, Kokkos::ALL(), col) | kamping::v2::views::kokkos,
+                0,
+                col,
+                MPI_COMM_WORLD
+            );
+        };
+        std::vector<decltype(start(0))> pending;
+        for (int col = 0; col < 3; ++col)
+            pending.push_back(start(col));
+        for (auto& p: pending)
+            p.wait().unwrap();
+
+        auto host = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace{}, matrix);
+        for (int col = 0; col < 3; ++col)
+            for (int row = 0; row < 2; ++row)
+                EXPECT_EQ(host(row, col), 10 * col + row);
+    }
+}
+
+// A const view can be sent, but not resized.
+template <typename Buf>
+concept resizable       = requires(Buf& buf) { buf.mpi_resize_for_receive(1); };
+using const_view_buffer = decltype(std::declval<Kokkos::View<int*> const&>() | kamping::v2::views::kokkos);
+static_assert(kamping::v2::send_buffer<const_view_buffer>);
+static_assert(!resizable<const_view_buffer>);
+static_assert(resizable<decltype(std::declval<Kokkos::View<int*>&>() | kamping::v2::views::kokkos)>);
 
 TEST(KokkosView, Alltoallv) {
     int rank, size;

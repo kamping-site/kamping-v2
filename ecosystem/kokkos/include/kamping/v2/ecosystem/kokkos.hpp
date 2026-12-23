@@ -4,6 +4,7 @@
 #pragma once
 
 #include <cstddef>
+#include <memory>
 #include <string>
 #include <type_traits>
 #include <utility>
@@ -23,7 +24,8 @@ namespace kamping::v2 {
 
 /// Wraps a Kokkos::View and presents it as an MPI data buffer.
 ///
-/// Always stores an owned copy of the Kokkos::View handle (cheap: ref-counted pointer).
+/// Refers to a named Kokkos::View (`T` is an lvalue reference), which must outlive the wrapper, so that resizing for
+/// receiving is visible in the caller's view. Owns a temporary one.
 /// If the wrapped view is already contiguous this wrapper does nothing extra.
 ///
 /// Send path: mpi_count()/mpi_ptr() const lazily pack the wrapped view into a contiguous
@@ -42,14 +44,16 @@ template <typename T>
     requires Kokkos::is_view_v<std::remove_reference_t<T>>
 #endif
 class kokkos_view {
-    using view_type = std::remove_reference_t<T>;
+    static constexpr bool is_owning = !std::is_lvalue_reference_v<T>;
+
+    using view_type = std::remove_reference_t<T>; // const for a const lvalue
 
     using scalar_type     = std::remove_const_t<typename view_type::value_type>;
     using execution_space = view_type::execution_space;
 
     // packed_view_t is the type of the created contiguous Kokkos view
 #ifdef KAMPING_HAS_KOKKOS_COMM
-    using packed_view_t = KokkosComm::Impl::contiguous_view_t<view_type>;
+    using packed_view_t = KokkosComm::Impl::contiguous_view_t<std::remove_const_t<view_type>>;
 #else
     using packed_view_t = Kokkos::View<
         typename view_type::non_const_data_type,
@@ -57,12 +61,28 @@ class kokkos_view {
         typename view_type::memory_space>;
 #endif
 
-    mutable view_type     _base;
-    mutable packed_view_t _packed_storage;
+    // Not a copy of a named view: Kokkos::resize() would only change the copy.
+    std::conditional_t<is_owning, view_type, view_type*> _base;
 
-    mutable bool _packed        = false;
-    mutable bool _needs_unpack  = false;
-    bool         _is_contiguous = false;
+    mutable packed_view_t _packed_storage;
+    mutable bool          _packed       = false;
+    mutable bool          _needs_unpack = false;
+
+    view_type& base_ref() {
+        if constexpr (is_owning) {
+            return _base;
+        } else {
+            return *_base;
+        }
+    }
+
+    view_type const& base_ref() const {
+        if constexpr (is_owning) {
+            return _base;
+        } else {
+            return *_base;
+        }
+    }
 
     // Create a contiguous kokkos view with type packed_view_t
     static packed_view_t make_packed(view_type const& v) {
@@ -84,8 +104,8 @@ class kokkos_view {
     void pack() const
         requires requires(view_type from, packed_view_t to) { Kokkos::deep_copy(to, from); }
     {
-        _packed_storage = make_packed(_base);
-        Kokkos::deep_copy(_packed_storage, _base);
+        _packed_storage = make_packed(base_ref());
+        Kokkos::deep_copy(_packed_storage, base_ref());
         _packed = true;
     }
 
@@ -93,34 +113,41 @@ class kokkos_view {
     void unpack() const
         requires requires(view_type to, packed_view_t from) { Kokkos::deep_copy(to, from); }
     {
-        Kokkos::deep_copy(_base, _packed_storage);
+        Kokkos::deep_copy(base_ref(), _packed_storage);
         _needs_unpack = false;
     }
 
 public:
     using value_type = scalar_type;
 
-    explicit kokkos_view(view_type const& view) : _base(view), _is_contiguous(view.span_is_contiguous()) {}
+    /// Refers to `view`.
+    explicit kokkos_view(view_type& view)
+        requires(!is_owning)
+        : _base(std::addressof(view)) {}
 
-    explicit kokkos_view(view_type&& view) : _base(std::move(view)), _is_contiguous(_base.span_is_contiguous()) {}
+    /// Takes ownership of `view`.
+    explicit kokkos_view(view_type&& view)
+        requires(is_owning)
+        : _base(std::move(view)) {}
 
     /// Triggers deep copy back to the base view if needed without returning a reference.
     /// Equivalent to `(void)**this` but expresses intent at call sites that only care
     /// about the side effect (e.g. immediately followed by `operator->`).
     void unwrap() const {
-        if (!_is_contiguous && _needs_unpack)
+        if (_needs_unpack)
             unpack();
     }
 
     /// Dereference to the wrapped object, triggering deep copy back to the base view if needed.
     view_type const& operator*() const {
         unwrap();
-        return _base;
+        return base_ref();
     }
 
     /// \overload
     view_type& operator*() {
-        return const_cast<view_type&>(std::as_const(*this).operator*());
+        unwrap();
+        return base_ref();
     }
 
     /// Arrow operator; triggers deep copy back to the base view if needed.
@@ -143,7 +170,7 @@ public:
             view_type::rank == 1 && requires(view_type& v, typename view_type::size_type m) { Kokkos::resize(v, m); }
         )
     {
-        Kokkos::resize(_base, static_cast<typename view_type::size_type>(n));
+        Kokkos::resize(base_ref(), static_cast<typename view_type::size_type>(n));
         _packed       = false;
         _needs_unpack = false;
     }
@@ -152,7 +179,7 @@ public:
 
     /// Returns the number of `MPI_BYTE` elements to send or receive.
     std::ptrdiff_t mpi_count() const {
-        return static_cast<std::ptrdiff_t>(_base.size());
+        return static_cast<std::ptrdiff_t>(base_ref().size());
     }
 
     /// Returns the MPI_Datatype corresponding to the view's scalar type.
@@ -166,9 +193,9 @@ public:
     /// Send-side pointer. Deep copy to intermediate kokkos view lazily on first call;
     /// Returns `void const*` so that a const view satisfies `send_buffer` but not `recv_buffer`.
     void const* mpi_ptr() const {
-        if (_is_contiguous) {
+        if (base_ref().span_is_contiguous()) {
             execution_space{}.fence();
-            return _base.data();
+            return base_ref().data();
         }
         if (!_packed) {
             pack();
@@ -179,9 +206,9 @@ public:
     /// Recv-side pointer. Returns `void*` so MPI can write directly into it.
     /// A non-const view satisfies both `send_buffer` and `recv_buffer`.
     void* mpi_ptr() {
-        if (_is_contiguous) {
+        if (base_ref().span_is_contiguous()) {
             execution_space{}.fence();
-            return _base.data();
+            return base_ref().data();
         }
         if (!_packed) {
             pack();
@@ -192,7 +219,7 @@ public:
 };
 
 template <typename T>
-kokkos_view(T const&) -> kokkos_view<T>;
+kokkos_view(T&) -> kokkos_view<T&>;
 
 template <typename T>
     requires(!std::is_lvalue_reference_v<T>)
@@ -202,7 +229,7 @@ kokkos_view(T&&) -> kokkos_view<T>;
 /// Specialize supports_matched_probe for your Kokkos::View type to control
 /// whether infer() uses MPI_Mprobe or falls back to MPI_Probe + MPI_Recv.
 template <typename T>
-inline constexpr bool supports_matched_probe<kokkos_view<T>> = supports_matched_probe<std::remove_reference_t<T>>;
+inline constexpr bool supports_matched_probe<kokkos_view<T>> = supports_matched_probe<std::remove_cvref_t<T>>;
 
 } // namespace kamping::v2
 
@@ -213,6 +240,8 @@ namespace kamping::v2::views {
 /// Contiguous views are passed to MPI directly, after fencing the execution space. Non-contiguous views are packed
 /// into a contiguous buffer with `Kokkos::deep_copy` on first access to their data, and unpacked after receiving.
 /// Rank-1 views can be resized for receiving: `kv | views::kokkos | views::resize`.
+///
+/// A named view is referred to and must outlive the result; a temporary one, e.g. from `Kokkos::subview`, is moved in.
 ///
 /// @code{.signature}
 /// template <typename View> auto kokkos(View&& view);
