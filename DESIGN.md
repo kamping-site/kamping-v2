@@ -503,7 +503,8 @@ The v2 layer also offers each operation with a caller-supplied request, passed a
 **`iresult<Buf>` properties:**
 - Move-only (buffer pointer captured by MPI stays stable)
 - `.wait()` — blocks until completion, returns buffer (owned buffers moved out; borrowed buffers return reference)
-- `.test()` — non-blocking poll
+- `.test()` — non-blocking poll; returns `bool` if all buffers are borrowed, otherwise an optional with what `.wait()` returns
+- Owned buffers are handed back once; completing again is an assertion failure
 - `[[nodiscard]]`; destroying it with an outstanding request prints a diagnostic and calls `std::terminate()` (no implicit `MPI_Wait`): the library never completes a request implicitly, completion must be explicit
 
 ---

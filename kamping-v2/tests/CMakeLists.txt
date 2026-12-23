@@ -100,6 +100,7 @@ katestrophe_add_mpi_test(test_v2_iresult CORES 1)
 # Covers both layers: the core request and request_vector, and the v2 iresult that builds on them.
 add_executable(test_v2_terminate_on_active_request terminate_on_active_request_test.cpp)
 target_link_libraries(test_v2_terminate_on_active_request PRIVATE kamping::v2 kamping_v2_warnings)
+set_target_properties(test_v2_terminate_on_active_request PROPERTIES KAMPING_V2_ASSERT_ASSERTION_LEVEL 30)
 foreach (
     scenario
     request_destructor
@@ -125,6 +126,17 @@ set_tests_properties(
     test_v2_terminate_on_active_request.iresult_during_unwinding
     PROPERTIES PASS_REGULAR_EXPRESSION "still active \\(during exception unwinding\\)"
 )
+foreach (scenario iresult_wait_twice iresult_wait_after_test)
+    add_test(NAME test_v2_terminate_on_active_request.${scenario}
+             COMMAND ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 1 ${MPIEXEC_PREFLAGS}
+                     $<TARGET_FILE:test_v2_terminate_on_active_request> ${MPIEXEC_POSTFLAGS} ${scenario}
+    )
+    set_tests_properties(
+        test_v2_terminate_on_active_request.${scenario}
+        PROPERTIES PASS_REGULAR_EXPRESSION "the operation has already completed" FAIL_REGULAR_EXPRESSION
+                   "NOT TERMINATED" TIMEOUT 30
+    )
+endforeach ()
 add_test(NAME test_v2_terminate_on_active_request.completed_requests
          COMMAND ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 1 ${MPIEXEC_PREFLAGS}
                  $<TARGET_FILE:test_v2_terminate_on_active_request> ${MPIEXEC_POSTFLAGS} completed_requests

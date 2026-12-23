@@ -221,4 +221,32 @@ TEST(IresultTest, TestReturnsBoolForBorrowedViews) {
     static_assert(
         std::same_as<decltype(std::declval<iresult<owned_resize_view>&>().test()), std::optional<owned_resize_view>>
     );
+
+    // Two buffers: bool only if both are borrowed.
+    using vec = std::vector<int>;
+    static_assert(std::same_as<decltype(std::declval<iresult<vec const&, vec&>&>().test()), bool>);
+    static_assert(std::same_as<decltype(std::declval<iresult<std::span<int>, vec&>&>().test()), bool>);
+    static_assert(
+        std::
+            same_as<decltype(std::declval<iresult<vec&, vec>&>().test()), std::optional<kamping::v2::result<vec&, vec>>>
+    );
+}
+
+TEST(IresultTest, BorrowedBuffersCanBeWaitedForAfterCompletion) {
+    std::vector<int>                                           send(1), recv(1);
+    std::string                                                name = "request";
+    kamping::v2::iresult<std::vector<int>&, std::vector<int>&> both(send, recv);
+    start_logged_request(kamping::v2::handle_ptr(both), name);
+    while (!both.test()) {
+    }
+    EXPECT_EQ(&both.wait().send, &send);
+    EXPECT_EQ(&both.wait().recv, &recv);
+
+    // A temporary view on the caller's data comes back from wait(), also after test().
+    auto                                 view = recv | kamping::v2::views::resize;
+    kamping::v2::iresult<decltype(view)> pending(std::move(view));
+    start_logged_request(kamping::v2::handle_ptr(pending), name);
+    while (!pending.test()) {
+    }
+    EXPECT_EQ(&pending.wait().underlying(), &recv);
 }
