@@ -6,6 +6,7 @@
 #include <functional>
 #include <limits>
 #include <numeric>
+#include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -13,6 +14,8 @@
 
 #include "dstl/algorithm/min.hpp"
 #include "kamping/v2/comm.hpp"
+#include "kamping/v2/type_pool.hpp"
+#include "kamping/v2/types/std/utility.hpp"
 #include "kamping/v2/views/with_type_view.hpp"
 
 namespace {
@@ -125,10 +128,11 @@ TEST(Min, ProjectionNegate) {
 // even for two ints -- see https://stackoverflow.com/q/58283694), so dstl::min must not gate on
 // that trait, only on std::copy_constructible.
 TEST(Min, OrdinaryPairValueType) {
-    kamping::v2::comm_view const     comm   = kamping::v2::comm_world();
+    kamping::v2::comm_view const     comm = kamping::v2::comm_world();
+    kamping::v2::type_pool           pool;
     std::vector<std::pair<int, int>> data   = {{comm.rank(), 0}};
     auto const                       winner = dstl::min(
-        data | kamping::v2::views::with_type(MPI_INT),
+        data | kamping::v2::views::with_auto_pool(pool),
         std::ranges::less{},
         [](auto const& p) { return p.first; },
         comm,

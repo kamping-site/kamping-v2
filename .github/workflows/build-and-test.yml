@@ -1,0 +1,61 @@
+name: Build and test
+
+# One configuration: configure, build and test with a CMake preset. Called by build-cmake.yml, which lists the
+# configurations.
+on:
+  workflow_call:
+    inputs:
+      name:
+        description: Name of the job, shown after the name of the calling job.
+        type: string
+        default: run
+      mpi:
+        description: MPI library, as named by mpi4py/setup-mpi.
+        type: string
+        required: true
+      cxx:
+        description: C++ compiler.
+        type: string
+        required: true
+      preset:
+        description: CMake configure, build and test preset.
+        type: string
+        default: release
+      cmake_args:
+        description: Additional arguments for the configure step.
+        type: string
+        default: ''
+      ctest_args:
+        description: Additional arguments for ctest.
+        type: string
+        default: ''
+
+jobs:
+  run:
+    name: ${{ inputs.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+    - name: Configure hostname
+      run: echo 127.0.0.1 "$(hostname)" | sudo tee -a /etc/hosts > /dev/null
+    - name: Checkout
+      uses: actions/checkout@v4
+    - name: Setup MPI
+      uses: mpi4py/setup-mpi@v1
+      with:
+        mpi: ${{ inputs.mpi }}
+    # Restrict each MPI runtime to TCP/shared memory (the runner's RDMA device is unusable), following mpi4py's CI.
+    - name: Tweak MPI
+      run: awk 'NF' .ci/env.${{ inputs.mpi }} >> "$GITHUB_ENV"
+    # Clang's OpenMP runtime is not installed on the runner.
+    - name: Install OpenMP for Clang
+      if: inputs.cxx == 'clang++'
+      run: sudo apt-get install -y libomp-dev
+    - name: Configure CMake
+      run: >
+        cmake --preset ${{ inputs.preset }} -DCMAKE_CXX_COMPILER=${{ inputs.cxx }}
+        -DKAMPING_V2_WARNINGS_ARE_ERRORS=ON ${{ inputs.cmake_args }}
+    - name: Build
+      run: cmake --build --preset ${{ inputs.preset }} --parallel
+    - name: Test
+      run: ctest --preset ${{ inputs.preset }} --timeout 180 ${{ inputs.ctest_args }}

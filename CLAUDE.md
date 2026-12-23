@@ -54,6 +54,12 @@ cmake --build build/debug --target test_<testname>
 
 MPI tests run with multiple core counts (1, 2, 4, 8).
 
+The `sanitize` preset is a debug build with AddressSanitizer and UndefinedBehaviorSanitizer (leak detection is off, since
+MPI libraries leak). Use it like `debug`, with `ctest --preset sanitize` to get the right runtime options.
+
+CI (`.github/workflows/build-cmake.yml`) runs a hand-picked list of configurations on every pull request, not a cross
+product; the remaining MPI library and compiler combinations only run on `main`.
+
 ## Code Formatting
 
 ```bash
