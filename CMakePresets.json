@@ -44,6 +44,15 @@
             "cacheVariables": {
                 "CMAKE_BUILD_TYPE": "Debug"
             }
+        },
+        {
+            "name": "sanitize",
+            "displayName": "Debug with AddressSanitizer and UndefinedBehaviorSanitizer",
+            "inherits": "debug",
+            "binaryDir": "${sourceDir}/build/sanitize",
+            "cacheVariables": {
+                "CMAKE_CXX_FLAGS": "-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer"
+            }
         }
     ],
     "buildPresets": [
@@ -58,6 +67,10 @@
         {
             "name": "debug",
             "configurePreset": "debug"
+        },
+        {
+            "name": "sanitize",
+            "configurePreset": "sanitize"
         }
     ],
     "testPresets": [
@@ -85,6 +98,15 @@
             "name": "debug",
             "configurePreset": "debug",
             "inherits": "default"
+        },
+        {
+            "name": "sanitize",
+            "configurePreset": "sanitize",
+            "inherits": "default",
+            "environment": {
+                "ASAN_OPTIONS": "detect_leaks=0",
+                "UBSAN_OPTIONS": "print_stacktrace=1"
+            }
         }
     ]
 }

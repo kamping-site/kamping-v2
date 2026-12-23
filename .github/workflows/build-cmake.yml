@@ -5,70 +5,84 @@ on:
     branches: [ "main" ]
   pull_request:
     branches: [ "main" ]
-jobs:
-  build:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        mpi: ['mpich', 'openmpi', 'intelmpi']
-        cxx: ['g++', 'clang++']
-        openmp: ['ON']
-        # dstl without OpenMP: only the seq execution policy.
-        include:
-          - mpi: openmpi
-            cxx: g++
-            openmp: 'OFF'
-    steps:
-    - name: Configure hostname
-      run: echo 127.0.0.1 "$(hostname)" | sudo tee -a /etc/hosts > /dev/null
-    - name: Checkout
-      uses: actions/checkout@v4
-    - name: Setup MPI
-      uses: mpi4py/setup-mpi@v1
-      with:
-        mpi: ${{ matrix.mpi }}
-    # Restrict each MPI runtime to TCP/shared memory (the runner's RDMA device is unusable), following mpi4py's CI.
-    - name: Tweak MPI
-      run: awk 'NF' .ci/env.${{ matrix.mpi }} >> "$GITHUB_ENV"
-    # Clang's OpenMP runtime is not installed on the runner.
-    - name: Install OpenMP for Clang
-      if: matrix.cxx == 'clang++' && matrix.openmp == 'ON'
-      run: sudo apt-get install -y libomp-dev
-    - name: Configure CMake
-      run: cmake --preset release -DCMAKE_CXX_COMPILER=${{ matrix.cxx }} -DKAMPING_V2_ENABLE_OPENMP=${{ matrix.openmp }}
-    - name: Build
-      run: cmake --build --preset release --parallel
-    - name: Test
-      run: ctest --preset release --timeout 180
 
-  # Ecosystem adapters that run on a CPU-only runner: Kokkos (serial backend), with and without KokkosComm, and Cereal.
-  # Thrust and SYCL need a CUDA or oneAPI toolchain and are not built here.
-  ecosystem:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
+# A new push to a pull request cancels its outdated runs. Runs on main are never cancelled.
+concurrency:
+  group: build-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+# The configurations are listed by hand instead of as a cross product, so that adding an option does not multiply the
+# number of jobs. Every value of an option (MPI library, compiler, build type, ...) appears in at least one
+# configuration of `build`. To cover a new option, add it to an existing configuration if possible.
+jobs:
+  # Runs on every pull request and on main.
+  build:
+    name: ${{ matrix.name }}
     strategy:
       fail-fast: false
       matrix:
-        kokkos_comm: ['OFF', 'ON']
-    steps:
-    - name: Configure hostname
-      run: echo 127.0.0.1 "$(hostname)" | sudo tee -a /etc/hosts > /dev/null
-    - name: Checkout
-      uses: actions/checkout@v4
-    - name: Setup MPI
-      uses: mpi4py/setup-mpi@v1
-      with:
-        mpi: openmpi
-    - name: Tweak MPI
-      run: awk 'NF' .ci/env.openmpi >> "$GITHUB_ENV"
-    - name: Configure CMake
-      run: >
-        cmake --preset release -DCMAKE_CXX_COMPILER=g++ -DKAMPING_V2_WARNINGS_ARE_ERRORS=ON
-        -DKAMPING_V2_ENABLE_KOKKOS=ON -DKAMPING_V2_ENABLE_KOKKOS_COMM=${{ matrix.kokkos_comm }}
-        -DKAMPING_V2_ENABLE_CEREAL=ON
-    - name: Build
-      run: cmake --build --preset release --parallel
-    - name: Test
-      run: ctest --preset release --timeout 180 -R 'kokkos|cereal|test_install'
+        include:
+          - name: mpich, g++
+            mpi: mpich
+            cxx: g++
+          - name: openmpi, clang++
+            mpi: openmpi
+            cxx: clang++
+          - name: intelmpi, g++
+            mpi: intelmpi
+            cxx: g++
+          # AddressSanitizer and UndefinedBehaviorSanitizer, with assertions.
+          - name: mpich, clang++, sanitize
+            mpi: mpich
+            cxx: clang++
+            preset: sanitize
+          # Assertions without sanitizers. dstl without OpenMP: only the seq execution policy.
+          - name: openmpi, g++, debug, no OpenMP
+            mpi: openmpi
+            cxx: g++
+            preset: debug
+            cmake_args: -DKAMPING_V2_ENABLE_OPENMP=OFF
+          # Ecosystem adapters that run on a CPU-only runner: Kokkos (serial backend), KokkosComm and Cereal.
+          # Thrust and SYCL need a CUDA or oneAPI toolchain and are not built here.
+          - name: ecosystem
+            mpi: openmpi
+            cxx: g++
+            cmake_args: >-
+              -DKAMPING_V2_ENABLE_KOKKOS=ON -DKAMPING_V2_ENABLE_KOKKOS_COMM=ON -DKAMPING_V2_ENABLE_CEREAL=ON
+            ctest_args: -R 'kokkos|cereal|test_install'
+    uses: ./.github/workflows/build-and-test.yml
+    with:
+      mpi: ${{ matrix.mpi }}
+      cxx: ${{ matrix.cxx }}
+      preset: ${{ matrix.preset || 'release' }}
+      cmake_args: ${{ matrix.cmake_args || '' }}
+      ctest_args: ${{ matrix.ctest_args || '' }}
+
+  # The remaining combinations, which rarely fail on their own. Only on main, to keep pull requests cheap.
+  build-main:
+    name: ${{ matrix.name }}
+    if: github.event_name == 'push'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: mpich, clang++
+            mpi: mpich
+            cxx: clang++
+          - name: openmpi, g++
+            mpi: openmpi
+            cxx: g++
+          - name: intelmpi, clang++
+            mpi: intelmpi
+            cxx: clang++
+          - name: ecosystem, no KokkosComm
+            mpi: openmpi
+            cxx: g++
+            cmake_args: -DKAMPING_V2_ENABLE_KOKKOS=ON -DKAMPING_V2_ENABLE_CEREAL=ON
+            ctest_args: -R 'kokkos|cereal|test_install'
+    uses: ./.github/workflows/build-and-test.yml
+    with:
+      mpi: ${{ matrix.mpi }}
+      cxx: ${{ matrix.cxx }}
+      cmake_args: ${{ matrix.cmake_args || '' }}
+      ctest_args: ${{ matrix.ctest_args || '' }}
