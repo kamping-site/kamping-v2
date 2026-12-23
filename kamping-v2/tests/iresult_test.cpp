@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Karlsruhe Institute of Technology
 // SPDX-License-Identifier: BSL-1.0
 
+#include <concepts>
 #include <optional>
 #include <string>
 #include <utility>
@@ -11,6 +12,9 @@
 
 #include "kamping/v2/handle.hpp"
 #include "kamping/v2/iresult.hpp"
+#include "kamping/v2/p2p/irecv.hpp"
+#include "kamping/v2/views/all.hpp"
+#include "kamping/v2/views/resize_view.hpp"
 #include "mpi/handle.hpp"
 
 namespace {
@@ -136,4 +140,24 @@ TEST(IresultTest, BorrowedBufferTestReturnsBool) {
     while (!res.test()) {
     }
     EXPECT_EQ(&res.wait(), &data);
+}
+
+using owned_resize_view = kamping::v2::resize_view<kamping::v2::owning_view<std::vector<int>>>;
+
+// wait() must not return a reference into the iresult, which may be a temporary.
+static_assert(std::same_as<decltype(std::declval<kamping::v2::iresult<std::vector<int>>&>().wait()), std::vector<int>>);
+static_assert(
+    std::same_as<decltype(std::declval<kamping::v2::iresult<owned_resize_view>&>().wait()), owned_resize_view>
+);
+static_assert(
+    std::same_as<decltype(std::declval<kamping::v2::iresult<std::vector<int>&>&>().wait()), std::vector<int>&>
+);
+
+TEST(IresultTest, WaitOnTemporaryDoesNotDangle) {
+    std::vector<int> msg{1, 2, 3, 4};
+    MPI_Request      req = MPI_REQUEST_NULL;
+    MPI_Isend(msg.data(), 4, MPI_INT, 0, 0, MPI_COMM_SELF, &req);
+    auto&& received = kamping::v2::irecv(std::vector<int>(4), 0, 0, MPI_COMM_SELF).wait();
+    EXPECT_EQ(received, msg);
+    MPI_Wait(&req, MPI_STATUS_IGNORE);
 }

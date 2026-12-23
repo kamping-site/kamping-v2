@@ -59,17 +59,18 @@ class [[nodiscard]] iresult<Buf> {
     // Declared after _view so that it is destroyed first (see the lifetime invariant above).
     mpi::experimental::request _request;
 
-    // Returns the buffer with correct ownership semantics:
+    // Returns the buffer with correct ownership semantics. Owned buffers are returned by value, never as a reference
+    // into _view, which would dangle once the iresult is destroyed:
     //   - lvalue Buf (T&):           ref_view<T> stored → base() → T&
-    //   - non-view rvalue Buf (T):   owning_view<T> stored → move(*_view).base() → T&&
-    //   - view rvalue Buf (View):    view stored as-is → move(*_view) → View&&
+    //   - non-view rvalue Buf (T):   owning_view<T> stored → T, moved from move(*_view).base()
+    //   - view rvalue Buf (View):    view stored as-is → View, moved from *_view
     decltype(auto) extract_buf() {
         if constexpr (std::is_lvalue_reference_v<Buf>) {
             return _view->base();
         } else if constexpr (std::derived_from<std::remove_cvref_t<Buf>, kamping::v2::view_interface_base>) {
-            return std::move(*_view);
+            return view_t(std::move(*_view));
         } else {
-            return std::move(*_view).base();
+            return std::remove_cvref_t<Buf>(std::move(*_view).base());
         }
     }
 
