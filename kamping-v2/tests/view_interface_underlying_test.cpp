@@ -84,3 +84,39 @@ TEST(UnderlyingTest, RvalueDoublyWrappedViewExtractsUnderlying) {
     std::vector<int> result = make_wrapped().underlying();
     EXPECT_EQ(result, (std::vector<int>{10, 20, 30}));
 }
+
+// ── rvalue views over a borrowed container: return a reference, never move out ─
+
+TEST(UnderlyingTest, RvalueRefViewReturnsReference) {
+    std::vector<int> v{1, 2, 3};
+
+    static_assert(std::same_as<decltype(ref_view<std::vector<int>>{v}.underlying()), std::vector<int>&>);
+    EXPECT_EQ(&ref_view<std::vector<int>>{v}.underlying(), &v);
+}
+
+TEST(UnderlyingTest, RvalueConstRefViewReturnsConstReference) {
+    std::vector<int> const v{1, 2, 3};
+
+    static_assert(std::same_as<decltype(ref_view<std::vector<int> const>{v}.underlying()), std::vector<int> const&>);
+    EXPECT_EQ(&ref_view<std::vector<int> const>{v}.underlying(), &v);
+}
+
+TEST(UnderlyingTest, RvalueChainedViewLeavesBorrowedContainerUntouched) {
+    std::vector<int> v{1, 2, 3};
+
+    static_assert(
+        std::same_as<decltype((v | views::resize | views::with_type(MPI_INT)).underlying()), std::vector<int>&>
+    );
+    auto copy = (v | views::resize | views::with_type(MPI_INT)).underlying();
+    EXPECT_EQ(copy, (std::vector<int>{1, 2, 3}));
+    EXPECT_EQ(v, (std::vector<int>{1, 2, 3}));
+}
+
+TEST(UnderlyingTest, RvalueViewOverBorrowedOwningViewLeavesItUntouched) {
+    // The lvalue owning_view is move-only, so it is borrowed via ref_view: the data belongs to `owner`.
+    owning_view<std::vector<int>> owner{std::vector<int>{1, 2, 3}};
+
+    static_assert(std::same_as<decltype((owner | views::resize).underlying()), std::vector<int>&>);
+    EXPECT_EQ(&(owner | views::resize).underlying(), &owner.base());
+    EXPECT_EQ(owner.base(), (std::vector<int>{1, 2, 3}));
+}

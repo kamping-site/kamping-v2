@@ -102,6 +102,10 @@ concept has_base = requires(D& d) { d.base(); };
 
 template <typename D>
 concept has_const_base = requires(D const& d) { d.base(); };
+
+// Whether T is a ref_view, i.e. only refers to its base. Specialized in all.hpp, where ref_view is defined.
+template <typename T>
+inline constexpr bool is_ref_view = false;
 } // namespace detail
 
 /// Forwards the members of the buffer protocol (`mpi_type()`, `mpi_count()`, `mpi_ptr()`, `mpi_counts()`,
@@ -305,8 +309,9 @@ struct KAMPING_V2_EMPTY_BASES view_interface : public view_interface_base,
     /// Returns the container (or other buffer) at the bottom of a chain of views, e.g. the `std::vector` in
     /// `std::vector<int>{} | views::resize`.
     ///
-    /// Use it to get your container back from the result of an operation. On an rvalue, the container is moved out;
-    /// on an lvalue, a reference to it is returned:
+    /// Use it to get your container back from the result of an operation. On an lvalue, a reference to the container
+    /// is returned. On an rvalue, a container owned by the view is moved out, and a borrowed one (which was passed as
+    /// an lvalue) is returned by reference and left untouched:
     ///
     /// @code
     /// std::vector<int> data = kamping::v2::recv(std::vector<int>{} | views::resize, source, comm).underlying();
@@ -334,14 +339,19 @@ struct KAMPING_V2_EMPTY_BASES view_interface : public view_interface_base,
         }
     }
 
-    /// Like the overload above, for an rvalue view: moves the container out, without copying it.
-    constexpr auto underlying() &&
+    /// Like the overload above, for an rvalue view: moves the container out, without copying it, if the view owns it.
+    /// Returns a reference to a borrowed container.
+    constexpr decltype(auto) underlying() &&
         requires detail::has_base<Derived>
     {
-        if constexpr (std::derived_from<std::remove_cvref_t<decltype(derived().base())>, view_interface_base>) {
+        if constexpr (detail::is_ref_view<Derived>) {
+            // The container belongs to someone else and outlives this view: do not move from it.
+            return derived().underlying();
+        } else if constexpr (std::derived_from<std::remove_cvref_t<decltype(derived().base())>, view_interface_base>) {
             return std::move(derived().base()).underlying();
         } else {
-            return std::move(derived().base());
+            // By value: a reference would point into this expiring view.
+            return std::remove_cvref_t<decltype(derived().base())>(std::move(derived().base()));
         }
     }
 };
